@@ -8,6 +8,13 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- SheetJS (XLSX) CDN -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <!-- PDF.js CDN untuk membaca file BKU ARKAS (.pdf) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script>
+    if (window.pdfjsLib) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+  </script>
   <!-- Lucide Icons CDN -->
   <script src="https://unpkg.com/lucide@latest"></script>
   <!-- Print & Document Styles -->
@@ -124,15 +131,15 @@
       <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h2 class="font-bold text-base text-slate-800">Impor Buku Kas Umum (BKU) ARKAS</h2>
-          <p class="text-xs text-slate-500 mt-0.5">Unggah file ekspor BKU dari aplikasi ARKAS (<code>.xlsx</code>, <code>.xls</code>, atau <code>.csv</code>). Tahun Anggaran terdeteksi otomatis dari tanggal transaksi.</p>
+          <p class="text-xs text-slate-500 mt-0.5">Unggah file unduhan BKU resmi dari aplikasi ARKAS dalam format <code>.pdf</code>, <code>.xlsx</code>, <code>.xls</code>, atau <code>.csv</code>.</p>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
           <button onclick="APP.loadSampleBKU()" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold px-3.5 py-2.5 rounded-lg flex items-center gap-1.5 transition">
             <i data-lucide="sparkles" class="w-4 h-4"></i> Muat Data Contoh BKU
           </button>
           <label class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2.5 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm transition">
-            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Unggah File BKU ARKAS
-            <input type="file" id="bkuFileInput" accept=".xlsx,.xls,.csv" onchange="APP.handleBKUUpload(event)" class="hidden" />
+            <i data-lucide="file-up" class="w-4 h-4"></i> Unggah BKU ARKAS (PDF / Excel)
+            <input type="file" id="bkuFileInput" accept=".pdf,.xlsx,.xls,.csv" onchange="APP.handleBKUUpload(event)" class="hidden" />
           </label>
           <button onclick="APP.clearYearTransactions()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-medium px-3 py-2.5 rounded-lg flex items-center gap-1 transition" title="Hapus Data BKU Tahun Aktif">
             <i data-lucide="trash-2" class="w-4 h-4"></i> Reset TA
@@ -186,7 +193,7 @@
             <tbody id="bkuTableBody" class="divide-y divide-slate-200">
               <tr>
                 <td colspan="6" class="p-8 text-center text-slate-400">
-                  Belum ada data BKU untuk Tahun Anggaran ini. Silakan unggah file BKU ARKAS atau klik <strong>Muat Data Contoh BKU</strong>.
+                  Belum ada data BKU untuk Tahun Anggaran ini. Silakan unggah file PDF/Excel BKU ARKAS atau klik <strong>Muat Data Contoh BKU</strong>.
                 </td>
               </tr>
             </tbody>
@@ -316,7 +323,6 @@
 
     <!-- TAB 4: DATABASE PENYEDIA & PENERIMA -->
     <section id="view-master" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
-      <!-- Database Penyedia / Toko -->
       <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
         <div class="flex items-center justify-between">
           <h3 class="font-bold text-slate-800">Database Toko / Penyedia Barang & Jasa</h3>
@@ -337,7 +343,6 @@
         </div>
       </div>
 
-      <!-- Database Penerima Honor / Upah / SPPD -->
       <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
         <div class="flex items-center justify-between">
           <h3 class="font-bold text-slate-800">Database Penerima Honor / Tukang / Pelaksana SPPD</h3>
@@ -362,12 +367,11 @@
     <!-- TAB 5: PENGATURAN SEKOLAH, PENOMORAN & PARAMETER ATURAN -->
     <section id="view-settings" class="hidden space-y-6">
       <form onsubmit="APP.saveSettings(event)" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <!-- Profil Sekolah & Kop -->
         <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3 text-xs">
           <h3 class="font-bold text-sm text-slate-800 border-b pb-2">1. Profil Sekolah & Kop Surat</h3>
           <div>
             <label class="font-semibold">Nama Instansi / Dinas Kab/Kota</label>
-            <input type="text" id="set-dinas" class="w-full mt-1 border rounded-lg px-3 py-2" placeholder="PEMERINTAH KABUPATEN WONOGIRI&#10;DINAS PENDIDIKAN DAN KEBUDAYAAN" />
+            <input type="text" id="set-dinas" class="w-full mt-1 border rounded-lg px-3 py-2" />
           </div>
           <div>
             <label class="font-semibold">Nama Satuan Pendidikan (Sekolah)</label>
@@ -417,7 +421,6 @@
           </div>
         </div>
 
-        <!-- Pejabat Penandatangan & Format Nomor Surat -->
         <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3 text-xs">
           <h3 class="font-bold text-sm text-slate-800 border-b pb-2">2. Pejabat & Penomoran Otomatis</h3>
           <div>
@@ -446,19 +449,18 @@
           </div>
           <div class="pt-2 border-t">
             <label class="font-semibold">Format Nomor Nota Pesanan</label>
-            <input type="text" id="set-fmt-nota" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" placeholder="027/{NO}/NP-BOSP/{TA}" />
+            <input type="text" id="set-fmt-nota" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" />
           </div>
           <div>
             <label class="font-semibold">Format Nomor BAST</label>
-            <input type="text" id="set-fmt-bast" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" placeholder="027/{NO}/BAST-BOSP/{TA}" />
+            <input type="text" id="set-fmt-bast" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" />
           </div>
           <div>
             <label class="font-semibold">Format Nomor SPPD</label>
-            <input type="text" id="set-fmt-sppd" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" placeholder="094/{NO}/SPPD-BOSP/{TA}" />
+            <input type="text" id="set-fmt-sppd" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" />
           </div>
         </div>
 
-        <!-- Parameter Aturan & Tarif Pajak Fleksibel Lintas Tahun -->
         <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3 text-xs">
           <h3 class="font-bold text-sm text-slate-800 border-b pb-2">3. Parameter Regulasi & Tarif Pajak</h3>
           <p class="text-[11px] text-slate-500">Sesuaikan batas nominal atau persentase tarif apabila terjadi pembaruan Juknis BOSP / PMK Perpajakan di tahun mendatang.</p>
@@ -518,13 +520,11 @@
       </div>
 
       <div class="p-6 overflow-y-auto space-y-5 text-xs flex-1">
-        <!-- Checklist Dokumen Aktif -->
         <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
           <p class="font-bold text-slate-700 mb-2">Dokumen SPJ yang Diterbitkan untuk Transaksi Ini:</p>
           <div id="modalDocCheckboxes" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2"></div>
         </div>
 
-        <!-- Informasi Penyedia & Tanggal Pesanan -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
           <div>
             <label class="font-semibold text-slate-700">Penyedia / Toko (Untuk Nota, BAST, Invoice)</label>
@@ -540,7 +540,6 @@
           </div>
         </div>
 
-        <!-- Kode Billing & NTPN Pajak -->
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-amber-50/70 p-3 rounded-xl border border-amber-200">
           <div>
             <label class="font-semibold text-amber-900">Skema Pajak Transaksi</label>
@@ -565,7 +564,6 @@
           </div>
         </div>
 
-        <!-- Rincian Item Barang/Jasa (Untuk Nota Pesanan, BAST, Invoice) -->
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <p class="font-bold text-slate-700">Rincian Item Barang / Jasa (Nota Pesanan, BAST & Invoice)</p>
@@ -574,7 +572,6 @@
           <div id="modalItemsContainer" class="space-y-2"></div>
         </div>
 
-        <!-- Rincian Penerima Honor / Upah Jasa -->
         <div class="space-y-2 border-t pt-4">
           <div class="flex items-center justify-between">
             <p class="font-bold text-slate-700">Daftar Penerima Honorarium / Upah Tukang (Dokumen 6 & 9)</p>
@@ -583,17 +580,16 @@
           <div id="modalRecipientsContainer" class="space-y-2"></div>
         </div>
 
-        <!-- Rincian SPPD -->
         <div class="space-y-2 border-t pt-4">
           <p class="font-bold text-slate-700">Rincian Perjalanan Dinas / SPPD (Dokumen 7)</p>
           <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
               <label class="font-semibold">Pelaksana SPPD</label>
-              <input type="text" id="modalSppdNama" class="w-full mt-1 border rounded-lg px-3 py-2" placeholder="Nama Pegawai / Guru" />
+              <input type="text" id="modalSppdNama" class="w-full mt-1 border rounded-lg px-3 py-2" />
             </div>
             <div>
               <label class="font-semibold">Tempat Tujuan</label>
-              <input type="text" id="modalSppdTujuan" class="w-full mt-1 border rounded-lg px-3 py-2" placeholder="Dinas Pendidikan Kab..." />
+              <input type="text" id="modalSppdTujuan" class="w-full mt-1 border rounded-lg px-3 py-2" />
             </div>
             <div>
               <label class="font-semibold">Lama Perjalanan (Hari)</label>
@@ -614,7 +610,6 @@
           </div>
         </div>
 
-        <!-- Upload Foto Dokumentasi (Dokumen 8) -->
         <div class="space-y-2 border-t pt-4">
           <div class="flex items-center justify-between">
             <p class="font-bold text-slate-700">Lampiran Foto Dokumentasi Kegiatan (Maks. 4 Foto - Dokumen 8)</p>
