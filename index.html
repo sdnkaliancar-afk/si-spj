@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SI-SPJ BOSP — Sistem Otomatisasi SPJ Dana BOSP Lintas Tahun</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- SheetJS (XLSX) CDN -->
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.1/package/dist/xlsx.full.min.js"></script>
+  <!-- Lucide Icons CDN -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <!-- Print & Document Styles -->
+  <link rel="stylesheet" href="css/print.css" />
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; }
+    .tab-btn.active {
+      border-bottom: 3px solid #059669;
+      color: #065f46;
+      background-color: #ecfdf5;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col paper-f4">
+
+  <!-- TOP NAVBAR (NO PRINT) -->
+  <header class="bg-emerald-900 text-white shadow-md no-print sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="bg-emerald-700 p-2 rounded-lg">
+          <i data-lucide="file-check-2" class="w-6 h-6 text-emerald-200"></i>
+        </div>
+        <div>
+          <h1 class="font-bold text-lg tracking-tight leading-tight">SI-SPJ BOSP</h1>
+          <p class="text-xs text-emerald-200">Otomatisasi SPJ BKU ARKAS • Lintas Tahun Anggaran • 100% Lokal</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Pemilih Tahun Anggaran -->
+        <div class="flex items-center bg-emerald-800 rounded-lg px-2.5 py-1.5 border border-emerald-700">
+          <i data-lucide="calendar" class="w-4 h-4 text-emerald-300 mr-1.5"></i>
+          <span class="text-xs text-emerald-200 mr-1.5">TA:</span>
+          <select id="activeYearSelect" onchange="APP.switchYear(this.value)" class="bg-transparent text-white font-bold text-sm focus:outline-none cursor-pointer">
+            <option value="2026" class="text-slate-900">2026</option>
+            <option value="2027" class="text-slate-900">2027</option>
+            <option value="2028" class="text-slate-900">2028</option>
+            <option value="2029" class="text-slate-900">2029</option>
+            <option value="2030" class="text-slate-900">2030</option>
+          </select>
+          <button onclick="APP.addCustomYear()" title="Tambah Tahun Anggaran Baru" class="ml-1.5 text-emerald-300 hover:text-white text-xs font-bold px-1">+</button>
+        </div>
+
+        <!-- Ukuran Kertas -->
+        <div class="flex items-center bg-emerald-800 rounded-lg px-2.5 py-1.5 border border-emerald-700">
+          <i data-lucide="printer" class="w-4 h-4 text-emerald-300 mr-1.5"></i>
+          <select id="paperSizeSelect" onchange="APP.setPaperSize(this.value)" class="bg-transparent text-white text-xs font-medium focus:outline-none cursor-pointer">
+            <option value="f4" class="text-slate-900">Kertas F4 (215x330mm)</option>
+            <option value="a4" class="text-slate-900">Kertas A4 (210x297mm)</option>
+          </select>
+        </div>
+
+        <!-- Backup & Restore -->
+        <button onclick="APP.exportBackupJSON()" class="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-medium px-3 py-2 rounded-lg flex items-center gap-1.5 transition" title="Unduh Backup Database Tahun Aktif">
+          <i data-lucide="download" class="w-3.5 h-3.5"></i> Backup JSON
+        </button>
+        <label class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium px-3 py-2 rounded-lg flex items-center gap-1.5 cursor-pointer transition" title="Pulihkan Database dari File JSON">
+          <i data-lucide="upload" class="w-3.5 h-3.5"></i> Restore
+          <input type="file" accept=".json" onchange="APP.importBackupJSON(event)" class="hidden" />
+        </label>
+      </div>
+    </div>
+
+    <!-- NAVIGATION TABS -->
+    <nav class="bg-white text-slate-600 border-b border-slate-200">
+      <div class="max-w-7xl mx-auto px-4 flex overflow-x-auto">
+        <button onclick="APP.switchTab('bku')" id="tab-bku" class="tab-btn active px-4 py-3 text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="table" class="w-4 h-4"></i> 1. BKU ARKAS & Transaksi
+        </button>
+        <button onclick="APP.switchTab('spj')" id="tab-spj" class="tab-btn px-4 py-3 text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="files" class="w-4 h-4"></i> 2. Pratinjau & Cetak 10 SPJ
+        </button>
+        <button onclick="APP.switchTab('pajak')" id="tab-pajak" class="tab-btn px-4 py-3 text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="calculator" class="w-4 h-4"></i> 3. Kalkulator & Rekap Pajak
+        </button>
+        <button onclick="APP.switchTab('master')" id="tab-master" class="tab-btn px-4 py-3 text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="users" class="w-4 h-4"></i> 4. Database Penyedia & Penerima
+        </button>
+        <button onclick="APP.switchTab('settings')" id="tab-settings" class="tab-btn px-4 py-3 text-sm flex items-center gap-2 whitespace-nowrap transition">
+          <i data-lucide="settings" class="w-4 h-4"></i> 5. Pengaturan Sekolah & Aturan
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="max-w-7xl w-full mx-auto px-4 py-6 flex-1 no-print">
+
+    <!-- TAB 1: BKU ARKAS & TRANSAKSI -->
+    <section id="view-bku" class="space-y-6">
+      <!-- Ringkasan Kartu -->
+      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+          <p class="text-xs text-slate-500 font-medium">Total Penerimaan (TA <span class="lbl-year">2026</span>)</p>
+          <p id="stat-penerimaan" class="text-xl font-bold text-emerald-700 mt-1">Rp 0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+          <p class="text-xs text-slate-500 font-medium">Total Belanja Realisasi</p>
+          <p id="stat-pengeluaran" class="text-xl font-bold text-slate-800 mt-1">Rp 0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+          <p class="text-xs text-slate-500 font-medium">Saldo BKU Terakhir</p>
+          <p id="stat-saldo" class="text-xl font-bold text-blue-700 mt-1">Rp 0</p>
+        </div>
+        <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+          <p class="text-xs text-slate-500 font-medium">Transaksi Belanja Wajib SPJ</p>
+          <p id="stat-jumlah-tx" class="text-xl font-bold text-amber-600 mt-1">0 Transaksi</p>
+        </div>
+      </div>
+
+      <!-- Panel Import BKU -->
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h2 class="font-bold text-base text-slate-800">Impor Buku Kas Umum (BKU) ARKAS</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Unggah file ekspor BKU dari aplikasi ARKAS (<code>.xlsx</code>, <code>.xls</code>, atau <code>.csv</code>). Tahun Anggaran terdeteksi otomatis dari tanggal transaksi.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5">
+          <button onclick="APP.loadSampleBKU()" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300 text-xs font-semibold px-3.5 py-2.5 rounded-lg flex items-center gap-1.5 transition">
+            <i data-lucide="sparkles" class="w-4 h-4"></i> Muat Data Contoh BKU
+          </button>
+          <label class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2.5 rounded-lg flex items-center gap-1.5 cursor-pointer shadow-sm transition">
+            <i data-lucide="file-spreadsheet" class="w-4 h-4"></i> Unggah File BKU ARKAS
+            <input type="file" id="bkuFileInput" accept=".xlsx,.xls,.csv" onchange="APP.handleBKUUpload(event)" class="hidden" />
+          </label>
+          <button onclick="APP.clearYearTransactions()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-medium px-3 py-2.5 rounded-lg flex items-center gap-1 transition" title="Hapus Data BKU Tahun Aktif">
+            <i data-lucide="trash-2" class="w-4 h-4"></i> Reset TA
+          </button>
+        </div>
+      </div>
+
+      <!-- Filter & Pencarian Tabel BKU -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+          <div class="flex items-center gap-2">
+            <select id="filterBulan" onchange="APP.renderBKUTable()" class="text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white">
+              <option value="ALL">Semua Bulan</option>
+              <option value="01">Januari</option>
+              <option value="02">Februari</option>
+              <option value="03">Maret</option>
+              <option value="04">April</option>
+              <option value="05">Mei</option>
+              <option value="06">Juni</option>
+              <option value="07">Juli</option>
+              <option value="08">Agustus</option>
+              <option value="09">September</option>
+              <option value="10">Oktober</option>
+              <option value="11">November</option>
+              <option value="12">Desember</option>
+            </select>
+            <select id="filterJenis" onchange="APP.renderBKUTable()" class="text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white">
+              <option value="BELANJA">Hanya Transaksi Belanja (SPJ)</option>
+              <option value="ALL">Semua Baris BKU (Termasuk Penerimaan & Setor Pajak)</option>
+              <option value="PAJAK">Hanya Baris Pungut/Setor Pajak</option>
+            </select>
+          </div>
+          <div class="relative">
+            <input type="text" id="searchBKU" oninput="APP.renderBKUTable()" placeholder="Cari uraian, kode rekening, no bukti..." class="text-xs border border-slate-300 rounded-lg pl-8 pr-3 py-2 w-64 bg-white focus:outline-none focus:border-emerald-500" />
+            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-slate-100 text-slate-600 border-b border-slate-200 uppercase text-[11px]">
+                <th class="p-3">Tanggal & No. Bukti</th>
+                <th class="p-3">Kode Rekening & Uraian</th>
+                <th class="p-3 text-right">Nominal</th>
+                <th class="p-3">Dokumen SPJ Wajib (Auto-Rule)</th>
+                <th class="p-3">Kepatuhan BOSP</th>
+                <th class="p-3 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody id="bkuTableBody" class="divide-y divide-slate-200">
+              <tr>
+                <td colspan="6" class="p-8 text-center text-slate-400">
+                  Belum ada data BKU untuk Tahun Anggaran ini. Silakan unggah file BKU ARKAS atau klik <strong>Muat Data Contoh BKU</strong>.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: PRATINJAU & CETAK 10 DOKUMEN SPJ -->
+    <section id="view-spj" class="hidden space-y-4">
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 uppercase">Pilih Transaksi Belanja</label>
+            <select id="spjTransactionSelect" onchange="APP.renderSPJPreview()" class="mt-1 text-xs border border-slate-300 rounded-lg px-3 py-2 bg-white max-w-md font-medium">
+              <option value="">-- Pilih Transaksi BKU --</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-slate-500 uppercase">Jenis Dokumen SPJ</label>
+            <select id="spjDocTypeSelect" onchange="APP.renderSPJPreview()" class="mt-1 text-xs border border-slate-300 rounded-lg px-3 py-2 bg-emerald-50 text-emerald-900 font-semibold">
+              <option value="ALL_ACTIVE">📦 PAKET LENGKAP (Semua Dokumen Aktif Transaksi Ini)</option>
+              <option value="1">1. Kwitansi Pembayaran</option>
+              <option value="2">2. Lembar A2 (Tanda Bukti Pengeluaran)</option>
+              <option value="3">3. Nota Pesanan Barang/Jasa</option>
+              <option value="4">4. Berita Acara Serah Terima (BAST)</option>
+              <option value="5">5. Invoice / Faktur Penyedia</option>
+              <option value="6">6. Tanda Terima Honorarium</option>
+              <option value="7">7. Tanda Terima SPPD (Perjalanan Dinas)</option>
+              <option value="8">8. Dokumentasi Kegiatan (Foto)</option>
+              <option value="9">9. Tanda Terima Upah Jasa / Tukang</option>
+              <option value="10">10. Bukti Perhitungan & Pungut/Setor Pajak</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <button onclick="APP.openCurrentTxModal()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold px-3.5 py-2.5 rounded-lg flex items-center gap-1.5 border border-slate-300 transition">
+            <i data-lucide="edit-3" class="w-4 h-4"></i> Lengkapi Rincian / Foto / Penerima
+          </button>
+          <button onclick="APP.exportWordDoc()" class="bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold px-3.5 py-2.5 rounded-lg flex items-center gap-1.5 shadow-sm transition">
+            <i data-lucide="file-text" class="w-4 h-4"></i> Unduh Word (.doc)
+          </button>
+          <button onclick="APP.printSPJ()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2.5 rounded-lg flex items-center gap-1.5 shadow-sm transition">
+            <i data-lucide="printer" class="w-4 h-4"></i> Cetak / Simpan PDF
+          </button>
+        </div>
+      </div>
+
+      <!-- Area Pratinjau Kertas -->
+      <div class="bg-slate-300/70 p-6 rounded-xl border border-slate-300 overflow-x-auto flex justify-center">
+        <div id="spjPreviewCanvas" class="space-y-8">
+          <div class="bg-white p-12 rounded shadow text-center text-slate-400 max-w-xl">
+            Pilih transaksi belanja pada menu di atas untuk melihat pratinjau dokumen SPJ siap cetak.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: KALKULATOR & REKAPITULASI PAJAK -->
+    <section id="view-pajak" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Kalkulator Cepat Pajak BOSP -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+          <h3 class="font-bold text-slate-800 flex items-center gap-2">
+            <i data-lucide="calculator" class="w-5 h-5 text-emerald-600"></i> Simulasi Kalkulator Pajak BOSP
+          </h3>
+          <div class="space-y-3 text-xs">
+            <div>
+              <label class="font-semibold text-slate-600">Nilai Transaksi Bruto (Rp)</label>
+              <input type="number" id="calcNominal" value="2500000" oninput="APP.runQuickTaxCalc()" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2 font-bold text-sm" />
+            </div>
+            <div>
+              <label class="font-semibold text-slate-600">Jenis Belanja & Status Penyedia</label>
+              <select id="calcJenis" onchange="APP.runQuickTaxCalc()" class="w-full mt-1 border border-slate-300 rounded-lg px-3 py-2">
+                <option value="BARANG_NON_SIPLAH_NON_PKP">Belanja Barang Non-SIPLah (Toko Non-PKP)</option>
+                <option value="BARANG_NON_SIPLAH_PKP">Belanja Barang Non-SIPLah (Toko PKP)</option>
+                <option value="BARANG_SIPLAH">Belanja via SIPLah (Dipungut Mitra SIPLah)</option>
+                <option value="MAKAN_MINUM">Makan & Minum Rapat/Kegiatan (Pajak Daerah PB1 + PPh 23)</option>
+                <option value="JASA_BADAN">Jasa Servis / Pemeliharaan Badan Usaha (PPh 23)</option>
+                <option value="HONOR_PNS_GOL3">Honorarium ASN Golongan III (PPh 21 - 5%)</option>
+                <option value="HONOR_PNS_GOL4">Honorarium ASN Golongan IV (PPh 21 - 15%)</option>
+                <option value="HONOR_NON_ASN_NPWP">Honorarium Non-ASN / Tukang Ber-NPWP (PPh 21)</option>
+                <option value="HONOR_NON_ASN_NON_NPWP">Honorarium Non-ASN / Tukang Tanpa NPWP (PPh 21)</option>
+              </select>
+            </div>
+            <div class="flex items-center gap-2">
+              <input type="checkbox" id="calcHasNPWP" checked onchange="APP.runQuickTaxCalc()" class="rounded text-emerald-600" />
+              <label for="calcHasNPWP" class="text-slate-700">Penyedia / Penerima Memiliki NPWP / NIK Tervalidasi</label>
+            </div>
+          </div>
+          <div id="quickTaxResult" class="bg-slate-50 p-3.5 rounded-lg border border-slate-200 text-xs space-y-1.5"></div>
+        </div>
+
+        <!-- Tabel Rekapitulasi Pajak Tahun Anggaran -->
+        <div class="lg:col-span-2 bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-bold text-slate-800">Rekapitulasi Pajak & Sinkronisasi BKU (TA <span class="lbl-year">2026</span>)</h3>
+              <p class="text-xs text-slate-500">Otomatis menarik kewajiban pajak dari belanja BKU dan mencocokkan NTPN / Kode Billing.</p>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="APP.printTaxRecap()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-3.5 py-2 rounded-lg flex items-center gap-1.5">
+                <i data-lucide="printer" class="w-4 h-4"></i> Cetak Rekap Pajak
+              </button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-slate-100 text-slate-600 border-b border-slate-200 text-[11px]">
+                  <th class="p-2.5">Tanggal & No. Bukti</th>
+                  <th class="p-2.5">Uraian Belanja</th>
+                  <th class="p-2.5 text-right">PPN</th>
+                  <th class="p-2.5 text-right">PPh 21/22/23</th>
+                  <th class="p-2.5 text-right">PB1 Daerah</th>
+                  <th class="p-2.5">Kode Billing & NTPN</th>
+                </tr>
+              </thead>
+              <tbody id="taxRecapTableBody" class="divide-y divide-slate-200"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: DATABASE PENYEDIA & PENERIMA -->
+    <section id="view-master" class="hidden grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Database Penyedia / Toko -->
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-slate-800">Database Toko / Penyedia Barang & Jasa</h3>
+          <button onclick="APP.addVendorPrompt()" class="bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-emerald-700">+ Tambah Toko</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="bg-slate-100 border-b text-[11px] text-slate-600">
+                <th class="p-2">Nama Toko & Pimpinan</th>
+                <th class="p-2">NPWP</th>
+                <th class="p-2">Status</th>
+                <th class="p-2 text-center">Hapus</th>
+              </tr>
+            </thead>
+            <tbody id="vendorTableBody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Database Penerima Honor / Upah / SPPD -->
+      <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-slate-800">Database Penerima Honor / Tukang / Pelaksana SPPD</h3>
+          <button onclick="APP.addRecipientPrompt()" class="bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 rounded-lg hover:bg-emerald-700">+ Tambah Personil</button>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr class="bg-slate-100 border-b text-[11px] text-slate-600">
+                <th class="p-2">Nama & NIP/NIK</th>
+                <th class="p-2">Jabatan / Unsur</th>
+                <th class="p-2">Gol / NPWP</th>
+                <th class="p-2 text-center">Hapus</th>
+              </tr>
+            </thead>
+            <tbody id="recipientTableBody" class="divide-y"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: PENGATURAN SEKOLAH, PENOMORAN & PARAMETER ATURAN -->
+    <section id="view-settings" class="hidden space-y-6">
+      <form onsubmit="APP.saveSettings(event)" class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Profil Sekolah & Kop -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3 text-xs">
+          <h3 class="font-bold text-sm text-slate-800 border-b pb-2">1. Profil Sekolah & Kop Surat</h3>
+          <div>
+            <label class="font-semibold">Nama Instansi / Dinas Kab/Kota</label>
+            <input type="text" id="set-dinas" class="w-full mt-1 border rounded-lg px-3 py-2" placeholder="PEMERINTAH KABUPATEN WONOGIRI&#10;DINAS PENDIDIKAN DAN KEBUDAYAAN" />
+          </div>
+          <div>
+            <label class="font-semibold">Nama Satuan Pendidikan (Sekolah)</label>
+            <input type="text" id="set-sekolah" required class="w-full mt-1 border rounded-lg px-3 py-2 font-bold" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-semibold">NPSN</label>
+              <input type="text" id="set-npsn" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="font-semibold">Kode Pos</label>
+              <input type="text" id="set-kodepos" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+          </div>
+          <div>
+            <label class="font-semibold">Alamat Lengkap Jalan / Dusun</label>
+            <input type="text" id="set-alamat" class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-semibold">Desa / Kelurahan</label>
+              <input type="text" id="set-desa" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="font-semibold">Kecamatan</label>
+              <input type="text" id="set-kecamatan" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-semibold">Kabupaten / Kota</label>
+              <input type="text" id="set-kabupaten" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="font-semibold">Provinsi</label>
+              <input type="text" id="set-provinsi" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+          </div>
+          <div>
+            <label class="font-semibold">Logo Kop Surat (PNG/JPG - Tersimpan Lokal)</label>
+            <input type="file" accept="image/*" onchange="APP.handleLogoUpload(event)" class="w-full mt-1 text-xs" />
+            <div class="mt-2 flex items-center gap-3">
+              <img id="preview-logo" src="" alt="Preview Logo" class="h-12 w-12 object-contain border rounded p-1 hidden" />
+              <button type="button" onclick="APP.removeLogo()" class="text-rose-600 underline text-[11px]">Hapus Logo</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Pejabat Penandatangan & Format Nomor Surat -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3 text-xs">
+          <h3 class="font-bold text-sm text-slate-800 border-b pb-2">2. Pejabat & Penomoran Otomatis</h3>
+          <div>
+            <label class="font-semibold">Nama Kepala Sekolah</label>
+            <input type="text" id="set-ks-nama" required class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="font-semibold">NIP Kepala Sekolah</label>
+            <input type="text" id="set-ks-nip" class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="font-semibold">Nama Bendahara BOSP</label>
+            <input type="text" id="set-bend-nama" required class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="font-semibold">NIP Bendahara BOSP</label>
+            <input type="text" id="set-bend-nip" class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="font-semibold">Nama Pemeriksa / Penerima Barang</label>
+            <input type="text" id="set-pemeriksa-nama" class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="font-semibold">NIP Pemeriksa Barang</label>
+            <input type="text" id="set-pemeriksa-nip" class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div class="pt-2 border-t">
+            <label class="font-semibold">Format Nomor Nota Pesanan</label>
+            <input type="text" id="set-fmt-nota" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" placeholder="027/{NO}/NP-BOSP/{TA}" />
+          </div>
+          <div>
+            <label class="font-semibold">Format Nomor BAST</label>
+            <input type="text" id="set-fmt-bast" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" placeholder="027/{NO}/BAST-BOSP/{TA}" />
+          </div>
+          <div>
+            <label class="font-semibold">Format Nomor SPPD</label>
+            <input type="text" id="set-fmt-sppd" class="w-full mt-1 border rounded-lg px-3 py-2 font-mono" placeholder="094/{NO}/SPPD-BOSP/{TA}" />
+          </div>
+        </div>
+
+        <!-- Parameter Aturan & Tarif Pajak Fleksibel Lintas Tahun -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 space-y-3 text-xs">
+          <h3 class="font-bold text-sm text-slate-800 border-b pb-2">3. Parameter Regulasi & Tarif Pajak</h3>
+          <p class="text-[11px] text-slate-500">Sesuaikan batas nominal atau persentase tarif apabila terjadi pembaruan Juknis BOSP / PMK Perpajakan di tahun mendatang.</p>
+          <div>
+            <label class="font-semibold">Batas Wajib Meterai Rp10.000 (Rp)</label>
+            <input type="number" id="rule-meterai" class="w-full mt-1 border rounded-lg px-3 py-2 font-bold" />
+          </div>
+          <div>
+            <label class="font-semibold">Ambang Batas Pungut PPN & PPh 22 Belanja Barang (Rp)</label>
+            <input type="number" id="rule-batas-pajak-barang" class="w-full mt-1 border rounded-lg px-3 py-2 font-bold" />
+          </div>
+          <div>
+            <label class="font-semibold">Batas Maksimal Honorarium Narasumber/Pelatih per JP/Hari (Rp)</label>
+            <input type="number" id="rule-batas-honor" class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-semibold">Tarif PPN (%)</label>
+              <input type="number" step="0.1" id="rule-ppn" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="font-semibold">Tarif PPh Pasal 22 (%)</label>
+              <input type="number" step="0.1" id="rule-pph22" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="font-semibold">Tarif PPh Pasal 23 (%)</label>
+              <input type="number" step="0.1" id="rule-pph23" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="font-semibold">Pajak Daerah / PB1 Makan Minum (%)</label>
+              <input type="number" step="0.1" id="rule-pb1" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+          </div>
+          <div class="pt-4">
+            <button type="submit" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold py-2.5 px-4 rounded-lg shadow transition">
+              Simpan Semua Pengaturan
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <!-- MODAL LENGKAPI RINCIAN TRANSAKSI SPJ -->
+  <div id="txDetailModal" class="fixed inset-0 bg-slate-900/60 hidden items-center justify-center z-50 p-4 no-print">
+    <div class="bg-white rounded-2xl shadow-xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-6 py-4 bg-emerald-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-base">Lengkapi Rincian Dokumen SPJ</h3>
+          <p id="modalTxSubtitle" class="text-xs text-emerald-200 mt-0.5"></p>
+        </div>
+        <button onclick="APP.closeTxModal()" class="text-emerald-200 hover:text-white">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-6 overflow-y-auto space-y-5 text-xs flex-1">
+        <!-- Checklist Dokumen Aktif -->
+        <div class="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+          <p class="font-bold text-slate-700 mb-2">Dokumen SPJ yang Diterbitkan untuk Transaksi Ini:</p>
+          <div id="modalDocCheckboxes" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2"></div>
+        </div>
+
+        <!-- Informasi Penyedia & Tanggal Pesanan -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          <div>
+            <label class="font-semibold text-slate-700">Penyedia / Toko (Untuk Nota, BAST, Invoice)</label>
+            <select id="modalVendorSelect" class="w-full mt-1 border rounded-lg px-3 py-2 bg-white"></select>
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700">Tanggal Nota Pesanan</label>
+            <input type="date" id="modalTanggalPesan" class="w-full mt-1 border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="font-semibold text-slate-700">No. Invoice / Faktur Toko</label>
+            <input type="text" id="modalNoInvoice" class="w-full mt-1 border rounded-lg px-3 py-2" placeholder="INV/2026/001" />
+          </div>
+        </div>
+
+        <!-- Kode Billing & NTPN Pajak -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 bg-amber-50/70 p-3 rounded-xl border border-amber-200">
+          <div>
+            <label class="font-semibold text-amber-900">Skema Pajak Transaksi</label>
+            <select id="modalTaxScheme" class="w-full mt-1 border border-amber-300 rounded-lg px-3 py-2 bg-white">
+              <option value="AUTO">Otomatis Sesuai Rule Engine</option>
+              <option value="BEBAS">Bebas / Tidak Kena Pajak</option>
+              <option value="BARANG_PKP">Barang Toko PKP (PPN + PPh 22)</option>
+              <option value="BARANG_NON_PKP">Barang Non-PKP (PPh 22 jika > batas)</option>
+              <option value="SIPLAH">Mitra SIPLah (Pajak Dipungut SIPLah)</option>
+              <option value="MAKAN_MINUM">Makan Minum (PB1 Daerah + PPh 23)</option>
+              <option value="JASA_23">Jasa Badan Usaha (PPh 23)</option>
+              <option value="HONOR_21">Honorarium / Upah (PPh 21)</option>
+            </select>
+          </div>
+          <div>
+            <label class="font-semibold text-amber-900">Kode Billing Pajak (Opsional)</label>
+            <input type="text" id="modalBilling" class="w-full mt-1 border border-amber-300 rounded-lg px-3 py-2 bg-white" placeholder="15 digit kode billing" />
+          </div>
+          <div>
+            <label class="font-semibold text-amber-900">NTPN / Nomor Bukti Setor</label>
+            <input type="text" id="modalNTPN" class="w-full mt-1 border border-amber-300 rounded-lg px-3 py-2 bg-white" placeholder="Contoh: A1B2C3D4E5F6G7H8" />
+          </div>
+        </div>
+
+        <!-- Rincian Item Barang/Jasa (Untuk Nota Pesanan, BAST, Invoice) -->
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <p class="font-bold text-slate-700">Rincian Item Barang / Jasa (Nota Pesanan, BAST & Invoice)</p>
+            <button type="button" onclick="APP.addModalItemRow()" class="bg-emerald-100 text-emerald-800 font-semibold px-2.5 py-1 rounded hover:bg-emerald-200">+ Tambah Baris Item</button>
+          </div>
+          <div id="modalItemsContainer" class="space-y-2"></div>
+        </div>
+
+        <!-- Rincian Penerima Honor / Upah Jasa -->
+        <div class="space-y-2 border-t pt-4">
+          <div class="flex items-center justify-between">
+            <p class="font-bold text-slate-700">Daftar Penerima Honorarium / Upah Tukang (Dokumen 6 & 9)</p>
+            <button type="button" onclick="APP.addModalRecipientRow()" class="bg-emerald-100 text-emerald-800 font-semibold px-2.5 py-1 rounded hover:bg-emerald-200">+ Tambah Penerima</button>
+          </div>
+          <div id="modalRecipientsContainer" class="space-y-2"></div>
+        </div>
+
+        <!-- Rincian SPPD -->
+        <div class="space-y-2 border-t pt-4">
+          <p class="font-bold text-slate-700">Rincian Perjalanan Dinas / SPPD (Dokumen 7)</p>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div>
+              <label class="font-semibold">Pelaksana SPPD</label>
+              <input type="text" id="modalSppdNama" class="w-full mt-1 border rounded-lg px-3 py-2" placeholder="Nama Pegawai / Guru" />
+            </div>
+            <div>
+              <label class="font-semibold">Tempat Tujuan</label>
+              <input type="text" id="modalSppdTujuan" class="w-full mt-1 border rounded-lg px-3 py-2" placeholder="Dinas Pendidikan Kab..." />
+            </div>
+            <div>
+              <label class="font-semibold">Lama Perjalanan (Hari)</label>
+              <input type="number" id="modalSppdLama" value="1" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="font-semibold">Uang Harian (Rp)</label>
+              <input type="number" id="modalSppdHarian" value="0" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="font-semibold">Biaya Transport / BBM (Rp)</label>
+              <input type="number" id="modalSppdTransport" value="0" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+            <div>
+              <label class="font-semibold">Biaya Penginapan (Rp)</label>
+              <input type="number" id="modalSppdPenginapan" value="0" class="w-full mt-1 border rounded-lg px-3 py-2" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Upload Foto Dokumentasi (Dokumen 8) -->
+        <div class="space-y-2 border-t pt-4">
+          <div class="flex items-center justify-between">
+            <p class="font-bold text-slate-700">Lampiran Foto Dokumentasi Kegiatan (Maks. 4 Foto - Dokumen 8)</p>
+            <label class="bg-blue-600 text-white font-semibold px-3 py-1.5 rounded-lg cursor-pointer hover:bg-blue-700">
+              + Pilih Foto Kegiatan
+              <input type="file" accept="image/*" multiple onchange="APP.handleActivityPhotos(event)" class="hidden" />
+            </label>
+          </div>
+          <div id="modalPhotosContainer" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
+        </div>
+      </div>
+
+      <div class="px-6 py-3.5 bg-slate-100 border-t flex items-center justify-end gap-2">
+        <button onclick="APP.closeTxModal()" class="px-4 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold hover:bg-slate-50">Batal</button>
+        <button onclick="APP.saveTxModalDetails()" class="px-5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow">Simpan & Perbarui Pratinjau SPJ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- AREA KHUSUS CETAK (HANYA MUNCUL SAAT WINDOW.PRINT) -->
+  <div id="printOnlyContainer" class="hidden print-only"></div>
+
+  <!-- SCRIPTS -->
+  <script src="js/tax-terbilang.js"></script>
+  <script src="js/templates.js"></script>
+  <script src="js/app.js"></script>
+  <script>
+    lucide.createIcons();
+  </script>
+</body>
+</html>
