@@ -1,0 +1,235 @@
+/* ==========================================================================
+   SI-SPJ BOSP — STYLESHEET DOKUMEN & ATURAN CETAK PRESISI (F4 & A4)
+   ========================================================================== */
+
+/* Ukuran Kertas Default F4 (215mm x 330mm) */
+@page {
+  size: 215mm 330mm;
+  margin: 12mm 15mm 12mm 18mm;
+}
+
+body.paper-a4 {
+  --paper-width: 210mm;
+  --paper-min-height: 297mm;
+}
+
+body.paper-f4 {
+  --paper-width: 215mm;
+  --paper-min-height: 330mm;
+}
+
+/* Tampilan Lembar Kertas di Layar Pratinjau */
+.spj-sheet {
+  width: var(--paper-width, 215mm);
+  min-height: var(--paper-min-height, 330mm);
+  background: #ffffff;
+  color: #000000;
+  padding: 12mm 15mm 12mm 18mm;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.15);
+  font-family: 'Times New Roman', Times, serif;
+  font-size: 11pt;
+  line-height: 1.35;
+  box-sizing: border-box;
+  position: relative;
+}
+
+/* Kop Surat Resmi */
+.kop-surat {
+  display: flex;
+  align-items: center;
+  border-bottom: 3px double #000000;
+  padding-bottom: 6px;
+  margin-bottom: 14px;
+}
+
+.kop-logo {
+  width: 68px;
+  height: 68px;
+  object-fit: contain;
+  margin-right: 12px;
+}
+
+.kop-text {
+  flex: 1;
+  text-align: center;
+}
+
+.kop-text .instansi {
+  font-size: 12pt;
+  font-weight: bold;
+  text-transform: uppercase;
+  line-height: 1.2;
+}
+
+.kop-text .sekolah {
+  font-size: 15pt;
+  font-weight: bold;
+  text-transform: uppercase;
+  margin: 2px 0;
+}
+
+.kop-text .alamat {
+  font-size: 9.5pt;
+  font-style: italic;
+}
+
+/* Tabel Formal Dokumen */
+.spj-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0;
+  font-size: 10.5pt;
+}
+
+.spj-table th,
+.spj-table td {
+  border: 1px solid #000000;
+  padding: 5px 7px;
+  vertical-align: top;
+}
+
+.spj-table th {
+  background-color: #f1f5f9;
+  font-weight: bold;
+  text-align: center;
+}
+
+/* Tabel Tanpa Garis (Layout Form) */
+.spj-form-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 6px 0;
+}
+
+.spj-form-table td {
+  padding: 3px 4px;
+  vertical-align: top;
+}
+
+/* Kotak Terbilang & Nominal Kwitansi */
+.terbilang-box {
+  background-color: #f8fafc;
+  border: 1px solid #000000;
+  padding: 6px 10px;
+  font-style: italic;
+  font-weight: bold;
+}
+
+.nominal-box {
+  border: 2px solid #000000;
+  padding: 6px 14px;
+  font-size: 12pt;
+  font-weight: bold;
+  display: inline-block;
+  background-color: #f8fafc;
+}
+
+/* Kotak Meterai Rp10.000 */
+.meterai-box {
+  width: 82px;
+  height: 46px;
+  border: 1px dashed #475569;
+  font-size: 7.5pt;
+  color: #475569;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  margin: 4px auto;
+  line-height: 1.1;
+}
+
+/* Blok Tanda Tangan */
+.ttd-grid {
+  width: 100%;
+  display: table;
+  margin-top: 22px;
+  page-break-inside: avoid;
+}
+
+.ttd-col {
+  display: table-cell;
+  width: 50%;
+  text-align: center;
+  vertical-align: top;
+  padding: 0 10px;
+}
+
+.ttd-space {
+  height: 58px;
+}
+
+/* Grid Foto Dokumentasi Kegiatan */
+.foto-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.foto-card {
+  border: 1px solid #000000;
+  padding: 8px;
+  text-align: center;
+  page-break-inside: avoid;
+}
+
+.foto-card img {
+  width: 100%;
+  height: 185px;
+  object-fit: cover;
+  border: 1px solid #cbd5e1;
+}
+
+.foto-card .caption {
+  margin-top: 6px;
+  font-size: 9.5pt;
+  font-weight: bold;
+}
+
+/* ==========================================================================
+   ATURAN MEDIA PRINT
+   ========================================================================== */
+@media print {
+  body {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .spj-sheet {
+    width: 100% !important;
+    min-height: auto !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    box-shadow: none !important;
+    page-break-after: always;
+    break-after: page;
+  }
+
+  .spj-sheet:last-child {
+    page-break-after: auto;
+    break-after: auto;
+  }
+
+  .spj-table th {
+    background-color: #e2e8f0 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .terbilang-box,
+  .nominal-box {
+    background-color: #f1f5f9 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
