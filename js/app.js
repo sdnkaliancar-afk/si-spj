@@ -1,6 +1,6 @@
 /**
  * SI-SPJ BOSP — Core Engine: Multi-Year Storage, ARKAS PDF (Strict Column-Lock & Auto-OCR) & Excel Parser
- * Fokus Nominal Pengeluaran, Penguncian Baris Kegiatan Anti-Geser, Nama Toko Manual, & Pajak Manual
+ * Perbaikan: Pemetaan Presisi Kode Kegiatan, Kode Rekening, No. Bukti (Anti-Terbolak-Balik), Nilai Pengeluaran, Toko & Pajak Manual
  */
 
 const STORAGE_KEY = 'si_spj_bosp_v1';
@@ -131,15 +131,11 @@ const APP = {
     bkuSec.id = 'manualBkuEditSection';
     bkuSec.className = 'bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5';
     bkuSec.innerHTML = `
-      <div class="text-xs font-bold text-slate-700 uppercase tracking-wide">Data Transaksi BKU (Nilai Pengeluaran & Kegiatan)</div>
+      <div class="text-xs font-bold text-slate-700 uppercase tracking-wide">Data Transaksi BKU (Kode Kegiatan, Kode Rekening, No. Bukti & Nominal)</div>
       <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-xs">
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal BKU</label>
           <input type="date" id="modalBkuTanggal" class="w-full border rounded px-2.5 py-1.5 bg-white" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">No. Bukti</label>
-          <input type="text" id="modalBkuNoBukti" class="w-full border rounded px-2.5 py-1.5 bg-white font-mono" placeholder="BPU01" />
         </div>
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 mb-1">Kode Kegiatan</label>
@@ -148,6 +144,10 @@ const APP = {
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 mb-1">Kode Rekening</label>
           <input type="text" id="modalBkuKodeRek" class="w-full border rounded px-2.5 py-1.5 bg-white font-mono" placeholder="5.1.02.01.01.0024" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">No. Bukti</label>
+          <input type="text" id="modalBkuNoBukti" class="w-full border rounded px-2.5 py-1.5 bg-white font-mono" placeholder="BPU01" />
         </div>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
@@ -341,7 +341,113 @@ const APP = {
   },
 
   /* ========================================================================
-     RULE ENGINE KLASIFIKASI TRANSAKSI BKU ARKAS (FOKUS PENGELUARAN BELANJA)
+     NORMALISASI & VALIDASI ANTI-TERBOLAK-BALIK UNTUK KODE KEGIATAN,
+     KODE REKENING, DAN NO. BUKTI ARKAS
+     ======================================================================== */
+  disentangleBkuColumns(rawKeg, rawRek, rawBukti, rawUraian) {
+    let keg = String(rawKeg || '').replace(/\s+/g, '').trim();
+    let rek = String(rawRek || '').replace(/\s+/g, '').trim();
+    let bukti = String(rawBukti || '').replace(/\s+/g, '').trim();
+    let uraian = String(rawUraian || '').replace(/\s+/g, ' ').trim();
+
+    // Pola baku ARKAS:
+    // 1. Kode Kegiatan: 3 pasang angka 2 digit dipisah titik, misal "06.07.01." atau "03.03.44"
+    const reKegStrict = /^(\d{2}\.\d{2}\.\d{2}\.?)$/;
+    const reKegFind = /(\d{2}\.\d{2}\.\d{2}\.?)/;
+
+    // 2. Kode Rekening: akun belanja/pajak 6 segmen (contoh: 5.1.02.01.01.0024, 5.2.02.10.01.0002, 2.1.01.05.01.0001)
+    const reRekStrict = /^([2456]\.\d(?:\.\d{2}){4}\.?)$/;
+    const reRekFind = /([2456]\.\d(?:\.\d{2}){4}\.?)/;
+
+    // 3. No. Bukti: BPU01, BBU01, BPK01, STS01, SP2D..., atau kode bukti berhuruf+angka (bukan format titik-titik angka)
+    const reBuktiFind = /\b((?:BPU|BBU|BPK|STS|SP2D|KWT|BKM|BKK)[A-Z0-9\-\/\.]*)\b/i;
+
+    // Kumpulkan seluruh teks dari ketiga kolom sempit untuk dideteksi ulang jika ada yang tertukar/menempel
+    const pool = [keg, rek, bukti].filter(s => s && s !== '-').join(' ');
+
+    let detectedKeg = '';
+    let detectedRek = '';
+    let detectedBukti = '';
+
+    // Cek kecocokan langsung pada masing-masing kolom dulu
+    if (reKegStrict.test(keg)) detectedKeg = keg;
+    if (reRekStrict.test(rek)) detectedRek = rek;
+    if (reBuktiFind.test(bukti) && !reKegStrict.test(bukti) && !reRekStrict.test(bukti)) {
+      detectedBukti = bukti.match(reBuktiFind)[1].toUpperCase();
+    }
+
+    // Jika ada yang tertukar antar kolom (misal Kode Rekening masuk ke Kegiatan atau No. Bukti)
+    if (!detectedRek) {
+      const mRek = pool.match(reRekFind);
+      if (mRek) detectedRek = mRek[1];
+    }
+
+    if (!detectedKeg) {
+      // Hapus kode rekening dari pool agar potongan 2-digit di dalam kode rekening tidak salah terbaca sebagai kode kegiatan
+      const poolWithoutRek = detectedRek ? pool.replace(detectedRek, ' ') : pool;
+      const mKeg = poolWithoutRek.match(reKegFind);
+      if (mKeg) detectedKeg = mKeg[1];
+    }
+
+    if (!detectedBukti) {
+      const mBukti = pool.match(reBuktiFind);
+      if (mBukti) {
+        detectedBukti = mBukti[1].toUpperCase();
+      } else {
+        // Fallback: ambil token dari kolom bukti atau pool yang bukan kode kegiatan & bukan kode rekening
+        const candidates = [bukti, keg, rek].filter(c =>
+          c && c !== '-' &&
+          c !== detectedKeg &&
+          c !== detectedRek &&
+          !reKegStrict.test(c) &&
+          !reRekStrict.test(c) &&
+          !/^[\d.]+$/.test(c)
+        );
+        if (candidates.length > 0) detectedBukti = candidates[0];
+      }
+    }
+
+    // Cek juga apakah Kode Kegiatan, Kode Rekening, atau No. Bukti ikut terbawa ke awal Uraian
+    if (!detectedKeg) {
+      const mUraianKeg = uraian.match(/^(\d{2}\.\d{2}\.\d{2}\.?)\s+(.+)$/);
+      if (mUraianKeg) {
+        detectedKeg = mUraianKeg[1];
+        uraian = mUraianKeg[2].trim();
+      }
+    } else if (uraian.startsWith(detectedKeg + ' ')) {
+      uraian = uraian.slice(detectedKeg.length).trim();
+    }
+
+    if (!detectedRek) {
+      const mUraianRek = uraian.match(/^([2456]\.\d(?:\.\d{2}){4}\.?)\s+(.+)$/);
+      if (mUraianRek) {
+        detectedRek = mUraianRek[1];
+        uraian = mUraianRek[2].trim();
+      }
+    } else if (uraian.startsWith(detectedRek + ' ')) {
+      uraian = uraian.slice(detectedRek.length).trim();
+    }
+
+    if (!detectedBukti) {
+      const mUraianBukti = uraian.match(/^((?:BPU|BBU|BPK|STS|SP2D|KWT)[A-Z0-9\-\/]*)\s+(.+)$/i);
+      if (mUraianBukti) {
+        detectedBukti = mUraianBukti[1].toUpperCase();
+        uraian = mUraianBukti[2].trim();
+      }
+    } else if (uraian.toUpperCase().startsWith(detectedBukti + ' ')) {
+      uraian = uraian.slice(detectedBukti.length).trim();
+    }
+
+    return {
+      kodeKegiatan: detectedKeg || '-',
+      kodeRekening: detectedRek || '-',
+      noBukti: detectedBukti || '-',
+      uraian
+    };
+  },
+
+  /* ========================================================================
+     RULE ENGINE KLASIFIKASI TRANSAKSI BKU ARKAS
      ======================================================================== */
   classifyTransaction(tx) {
     const uraian = (tx.uraian || '').toLowerCase();
@@ -442,7 +548,7 @@ const APP = {
   },
 
   /* ========================================================================
-     NORMALISASI TANGGAL & ANGKA KHUSUS FORMAT ARKAS (AKURAT DESIMAL ,00)
+     NORMALISASI TANGGAL & ANGKA KHUSUS FORMAT ARKAS
      ======================================================================== */
   normalizeDate(raw) {
     if (!raw) return `${this.state.activeYear}-01-15`;
@@ -470,7 +576,6 @@ const APP = {
     let str = String(val).replace(/Rp\.?\s*/gi, '').trim();
     if (!str || str === '-') return 0;
 
-    // Bersihkan spasi yang memisahkan pecahan desimal OCR, misal "150.000, 00" atau "150.000 00"
     str = str.replace(/([.,])\s+(\d{2})$/, '$1$2');
     str = str.replace(/(\d{3})\s+00$/, '$1,00');
 
@@ -478,7 +583,6 @@ const APP = {
     if (!numToken) return 0;
     str = numToken[0];
 
-    // Format ARKAS selalu memakai 2 digit sen di belakang (,00 atau .00)
     const decMatch = str.match(/^(.+)[.,](\d{2})$/);
     if (decMatch) {
       const intPart = decMatch[1];
@@ -495,14 +599,21 @@ const APP = {
   },
 
   buildTransactionObject(rawObj, seqIndex) {
+    const cleanCols = this.disentangleBkuColumns(
+      rawObj.kodeKegiatan,
+      rawObj.kodeRekening,
+      rawObj.noBukti,
+      rawObj.uraian
+    );
+
     const baseTx = {
       id: 'tx_' + Date.now() + '_' + seqIndex,
       tanggal: rawObj.tanggal,
       tanggalPesan: rawObj.tanggal,
-      kodeKegiatan: rawObj.kodeKegiatan || '-',
-      kodeRekening: rawObj.kodeRekening || '-',
-      noBukti: rawObj.noBukti || '-',
-      uraian: rawObj.uraian,
+      kodeKegiatan: cleanCols.kodeKegiatan,
+      kodeRekening: cleanCols.kodeRekening,
+      noBukti: cleanCols.noBukti,
+      uraian: cleanCols.uraian,
       penerimaan: rawObj.penerimaan || 0,
       pengeluaran: rawObj.pengeluaran || 0,
       saldo: rawObj.saldo || 0,
@@ -518,7 +629,7 @@ const APP = {
       manualTaxes: { ppn: 0, pph21: 0, pph22: 0, pph23: 0, pb1: 0 },
       kodeBilling: '',
       ntpn: '',
-      items: [{ nama: rawObj.uraian, vol: 1, satuan: 'Paket', harga: rawObj.pengeluaran || 0 }],
+      items: [{ nama: cleanCols.uraian, vol: 1, satuan: 'Paket', harga: rawObj.pengeluaran || 0 }],
       recipients: [],
       sppd: {
         nama: this.state.profile.ksNama,
@@ -680,10 +791,8 @@ const APP = {
 
   /* ========================================================================
      EKSTRAKSI NOMINAL TERKUNCI PADA BARIS TANGGAL & KOLOM PENGELUARAN
-     Menjamin nilai uang tidak bergeser ke atas/bawah maupun tertukar dengan Saldo
      ======================================================================== */
   extractLockedRowAmounts(bandItems, anchorVy, pageWidth, colBounds) {
-    // 1. Ambil semua token angka di area 3 kolom uang sisi kanan (PENERIMAAN, PENGELUARAN, SALDO)
     const moneyAreaStart = colBounds.divUraianTerima;
     const rawNumItems = bandItems
       .filter(it => {
@@ -692,7 +801,6 @@ const APP = {
       })
       .sort((a, b) => (Math.abs(a.vy - b.vy) <= 6 ? a.vx - b.vx : a.vy - b.vy));
 
-    // 2. Gabungkan pecahan angka pada garis Y yang sama (misal "150.000," dan "00")
     const mergedTokens = [];
     for (const it of rawNumItems) {
       const cleanTxt = it.text.trim().replace(/[oO]/g, '0');
@@ -711,14 +819,10 @@ const APP = {
       }
     }
 
-    // 3. Kunci vertikal: pilih token angka yang paling sejajar secara vertikal (vy) dengan TANGGAL baris ini
-    // Pada BKU ARKAS, TANGGAL, PENERIMAAN, PENGELUARAN, dan SALDO berada di satu garis horizontal (middle-aligned)
     const yTolerance = Math.max(12, pageWidth * 0.018);
     const alignedTokens = mergedTokens.filter(t => Math.abs(t.vy - anchorVy) <= yTolerance);
     const activeTokens = alignedTokens.length > 0 ? alignedTokens : mergedTokens;
 
-    // 4. Kelompokkan berdasarkan batas kolom X yang ketat (PENERIMAAN | PENGELUARAN | SALDO)
-    // Sehingga jika PENERIMAAN kosong/terlewat, SALDO tidak akan pernah geser masuk ke PENGELUARAN
     const pickBestInXRange = (minX, maxX) => {
       const cands = activeTokens.filter(t => t.cx >= minX && t.cx < maxX);
       if (cands.length === 0) return 0;
@@ -734,7 +838,7 @@ const APP = {
   },
 
   /* ========================================================================
-     PARSER BKU ARKAS FORMAT PDF — PENGUNCIAN KOLOM & BARIS SECARA BERURUTAN
+     PARSER BKU ARKAS FORMAT PDF — PENGUNCIAN KOLOM & ANTI-TUKAR IDENTITAS
      ======================================================================== */
   async parseBKUPdf(arrayBuffer) {
     const pdfjs = await this.ensurePdfJsLoaded();
@@ -787,7 +891,7 @@ const APP = {
       const tglHeader = headerCandidates.find(it => it.text.toLowerCase().includes('tanggal'));
       if (tglHeader) {
         headerY = tglHeader.vy;
-        const sameRowHeaders = headerCandidates.filter(it => Math.abs(it.vy - headerY) <= (pageWidth * 0.03));
+        const sameRowHeaders = headerCandidates.filter(it => Math.abs(it.vy - headerY) <= (pageWidth * 0.032));
 
         const getHeaderCenter = (kws, fallbackRatio) => {
           const matches = sameRowHeaders.filter(it => kws.some(kw => it.text.toLowerCase().includes(kw)));
@@ -797,15 +901,14 @@ const APP = {
         };
 
         const cTgl = getHeaderCenter(['tanggal'], 0.06);
-        const cKeg = getHeaderCenter(['kegiatan'], 0.16);
-        const cRek = getHeaderCenter(['rekening'], 0.27);
+        const cKeg = getHeaderCenter(['kegiatan'], 0.15);
+        const cRek = getHeaderCenter(['rekening'], 0.26);
         const cBukti = getHeaderCenter(['bukti'], 0.36);
         const cUraian = getHeaderCenter(['uraian', 'urajan'], 0.52);
         const cTerima = getHeaderCenter(['penerimaan'], 0.70);
         const cKeluar = getHeaderCenter(['pengeluaran'], 0.82);
         const cSaldo = getHeaderCenter(['saldo'], 0.93);
 
-        // Hitung garis pemisah kolom dari titik tengah antar-header
         colBounds = {
           divTglKeg: (cTgl + cKeg) / 2,
           divKegRek: (cKeg + cRek) / 2,
@@ -852,19 +955,14 @@ const APP = {
 
       if (anchors.length === 0) continue;
 
-      // Penanda batas bawah baris sebelumnya agar sel tidak pernah saling tumpang tindih ke bawah
       let prevRowBottomY = headerY + (pageWidth * 0.022);
 
       for (let i = 0; i < anchors.length; i++) {
         const currAnchor = anchors[i];
         const nextAnchor = i < anchors.length - 1 ? anchors[i + 1] : null;
 
-        // Batas atas baris i dimulai tepat setelah batas bawah baris i-1
         const bandTop = Math.max(prevRowBottomY, currAnchor.vy - (pageWidth * 0.045));
 
-        // Estimasi batas bawah baris i:
-        // Karena TANGGAL (currAnchor.vy) berada di tengah sel dan URAIAN rata atas (mulai di atas currAnchor.vy),
-        // maka bagian bawah sel berada simetris di bawah currAnchor.vy
         const uraianAboveItems = pItems.filter(it =>
           it.vy >= bandTop &&
           it.vy <= currAnchor.vy &&
@@ -881,6 +979,7 @@ const APP = {
 
         prevRowBottomY = bandBottom;
 
+        // Urutkan token berdasarkan baris (Y) lalu kiri-ke-kanan (X)
         const bandItems = pItems
           .filter(it => it.vy >= bandTop && it.vy < bandBottom)
           .sort((a, b) => (Math.abs(a.vy - b.vy) <= 5 ? a.vx - b.vx : a.vy - b.vy));
@@ -913,26 +1012,17 @@ const APP = {
           }
         }
 
-        let cleanKeg = cols.keg.replace(/\s+/g, '').trim() || '-';
-        let cleanRek = cols.rek.replace(/\s+/g, '').trim() || '-';
-        let cleanBukti = cols.bukti.replace(/\s+/g, '').trim() || '-';
-        let cleanUraian = cols.uraian.replace(/\s+/g, ' ').trim();
-
-        const kegInUraian = cleanUraian.match(/^(\d{2}\.\d{2}\.\d{2}\.?)\s+(.+)$/);
-        if (kegInUraian && (cleanKeg === '-' || cleanKeg.length < 6)) {
-          cleanKeg = kegInUraian[1];
-          cleanUraian = kegInUraian[2].trim();
-        }
-
+        // Jalankan validasi pola ARKAS agar Kode Kegiatan, Kode Rekening, dan No. Bukti tidak terbolak-balik
+        const verified = this.disentangleBkuColumns(cols.keg, cols.rek, cols.bukti, cols.uraian);
         const amounts = this.extractLockedRowAmounts(bandItems, currAnchor.vy, pageWidth, colBounds);
 
-        if (cleanUraian && (amounts.penerimaan > 0 || amounts.pengeluaran > 0)) {
+        if (verified.uraian && (amounts.penerimaan > 0 || amounts.pengeluaran > 0)) {
           txRows.push({
             tanggal: this.normalizeDate(extractedDate),
-            kodeKegiatan: cleanKeg,
-            kodeRekening: cleanRek,
-            noBukti: cleanBukti,
-            uraian: cleanUraian,
+            kodeKegiatan: verified.kodeKegiatan,
+            kodeRekening: verified.kodeRekening,
+            noBukti: verified.noBukti,
+            uraian: verified.uraian,
             penerimaan: amounts.penerimaan,
             pengeluaran: amounts.pengeluaran,
             saldo: amounts.saldo
@@ -945,7 +1035,7 @@ const APP = {
   },
 
   /* ========================================================================
-     PARSER BKU ARKAS FORMAT EXCEL / CSV (SHEETJS)
+     PARSER BKU ARKAS FORMAT EXCEL / CSV (SHEETJS) + ANTI-TERBOLAK-BALIK
      ======================================================================== */
   parseBKUExcel(arrayBuffer) {
     const data = new Uint8Array(arrayBuffer);
@@ -959,7 +1049,7 @@ const APP = {
     );
     if (headerIdx === -1) headerIdx = 0;
 
-    const headers = rows[headerIdx].map(h => String(h).toLowerCase().trim());
+    const headers = rows[headerIdx].map(h => String(h).toLowerCase().replace(/\s+/g, ' ').trim());
     const idxTgl = headers.findIndex(h => h.includes('tanggal'));
     const idxKeg = headers.findIndex(h => h.includes('kegiatan'));
     const idxRek = headers.findIndex(h => h.includes('rekening'));
@@ -972,8 +1062,8 @@ const APP = {
     const parsed = [];
     for (let i = headerIdx + 1; i < rows.length; i++) {
       const r = rows[i];
-      const uraian = String(r[idxUraian >= 0 ? idxUraian : 4] || '').trim();
-      if (!uraian || uraian.toLowerCase().startsWith('jumlah') || uraian.toLowerCase().startsWith('saldo awal')) continue;
+      const rawUraian = String(r[idxUraian >= 0 ? idxUraian : 4] || '').trim();
+      if (!rawUraian || rawUraian.toLowerCase().startsWith('jumlah') || rawUraian.toLowerCase().startsWith('saldo awal')) continue;
 
       const tgl = this.normalizeDate(r[idxTgl >= 0 ? idxTgl : 0]);
       const penerimaan = this.parseNumber(r[idxTerima >= 0 ? idxTerima : 5]);
@@ -982,12 +1072,19 @@ const APP = {
 
       if (penerimaan === 0 && pengeluaran === 0) continue;
 
+      const verified = this.disentangleBkuColumns(
+        r[idxKeg >= 0 ? idxKeg : 1],
+        r[idxRek >= 0 ? idxRek : 2],
+        r[idxBukti >= 0 ? idxBukti : 3],
+        rawUraian
+      );
+
       parsed.push(this.buildTransactionObject({
         tanggal: tgl,
-        kodeKegiatan: String(r[idxKeg >= 0 ? idxKeg : 1] || '-').trim(),
-        kodeRekening: String(r[idxRek >= 0 ? idxRek : 2] || '-').trim(),
-        noBukti: String(r[idxBukti >= 0 ? idxBukti : 3] || '-').trim(),
-        uraian,
+        kodeKegiatan: verified.kodeKegiatan,
+        kodeRekening: verified.kodeRekening,
+        noBukti: verified.noBukti,
+        uraian: verified.uraian,
         penerimaan,
         pengeluaran,
         saldo
@@ -1125,7 +1222,7 @@ const APP = {
   },
 
   /* ========================================================================
-     RENDER DASHBOARD & TABEL BKU (FOKUS PADA PENGELUARAN)
+     RENDER DASHBOARD & TABEL BKU
      ======================================================================== */
   updateDashboardStats() {
     const txs = this.getActiveYearData().transactions;
@@ -1191,7 +1288,7 @@ const APP = {
         <tr class="hover:bg-slate-50 align-top">
           <td class="p-3 whitespace-nowrap">
             <div class="font-semibold text-slate-800">${TAX_UTILS.formatTanggalIndo(tx.tanggal)}</div>
-            <div class="text-[11px] text-slate-500 font-mono">${tx.noBukti}</div>
+            <div class="text-[11px] text-slate-600 font-mono">No. Bukti: <strong>${tx.noBukti}</strong></div>
           </td>
           <td class="p-3">
             <div class="text-[11px] font-mono text-emerald-700 font-semibold">Keg: ${tx.kodeKegiatan} • Rek: ${tx.kodeRekening}</div>
@@ -1204,7 +1301,7 @@ const APP = {
           <td class="p-3 text-center whitespace-nowrap">
             ${isBelanja ? `
               <div class="flex items-center justify-center gap-1.5">
-                <button onclick="APP.openTxModal('${tx.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded font-semibold text-[11px]" title="Edit Pengeluaran, Toko, Pajak, Foto">Edit</button>
+                <button onclick="APP.openTxModal('${tx.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded font-semibold text-[11px]" title="Edit Kode, Pengeluaran, Toko, Pajak">Edit</button>
                 <button onclick="APP.jumpToSPJ('${tx.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded font-semibold text-[11px]">Cetak SPJ</button>
               </div>
             ` : '-'}
@@ -1410,7 +1507,7 @@ const APP = {
   },
 
   /* ========================================================================
-     MODAL LENGKAPI RINCIAN TRANSAKSI (PENGELUARAN, TOKO MANUAL, PAJAK MANUAL)
+     MODAL LENGKAPI RINCIAN TRANSAKSI
      ======================================================================== */
   openCurrentTxModal() {
     const txId = document.getElementById('spjTransactionSelect').value;
@@ -1427,9 +1524,9 @@ const APP = {
 
     if (document.getElementById('modalBkuTanggal')) {
       document.getElementById('modalBkuTanggal').value = tx.tanggal || '';
-      document.getElementById('modalBkuNoBukti').value = tx.noBukti || '';
       document.getElementById('modalBkuKodeKeg').value = tx.kodeKegiatan || '';
       document.getElementById('modalBkuKodeRek').value = tx.kodeRekening || '';
+      document.getElementById('modalBkuNoBukti').value = tx.noBukti || '';
       document.getElementById('modalBkuUraian').value = tx.uraian || '';
       document.getElementById('modalBkuPengeluaran').value = tx.pengeluaran || 0;
     }
@@ -1606,9 +1703,9 @@ const APP = {
     if (document.getElementById('modalBkuTanggal')) {
       const oldPengeluaran = tx.pengeluaran;
       tx.tanggal = document.getElementById('modalBkuTanggal').value || tx.tanggal;
-      tx.noBukti = document.getElementById('modalBkuNoBukti').value.trim() || tx.noBukti;
       tx.kodeKegiatan = document.getElementById('modalBkuKodeKeg').value.trim() || '-';
       tx.kodeRekening = document.getElementById('modalBkuKodeRek').value.trim() || '-';
+      tx.noBukti = document.getElementById('modalBkuNoBukti').value.trim() || tx.noBukti;
       tx.uraian = document.getElementById('modalBkuUraian').value.trim() || tx.uraian;
       tx.pengeluaran = Number(document.getElementById('modalBkuPengeluaran').value) || 0;
 
