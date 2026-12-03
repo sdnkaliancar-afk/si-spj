@@ -1,6 +1,9 @@
 /**
- * SI-SPJ BOSP — Core Engine: Multi-Year Storage, ARKAS PDF (Calibrated Column-Lock & Auto-OCR) & Excel Parser
- * Perbaikan: Kode Rekening & No. Bukti BKU Sesuai Data BKU ARKAS (Anti-Tukar & Anti-Geser)
+ * SI-SPJ BOSP — Core Engine: Multi-Year Storage, ARKAS PDF & Excel Parser
+ * Perbaikan:
+ * 1. No. Bukti BKU sesuai persis dengan kolom NO. BUKTI di ARKAS
+ * 2. Tanda penerima honor, upah, dan penjual/toko dapat diedit sesuai input user
+ * 3. Kegiatan/uraian yang sama tetap tertulis masing-masing beserta No. Rekening, No. BKU, dan Kode Kegiatannya
  */
 
 const STORAGE_KEY = 'si_spj_bosp_v1';
@@ -117,7 +120,7 @@ const APP = {
   },
 
   /* ========================================================================
-     INJEKSI UI TAMBAHAN PADA MODAL EDIT (DATA BKU, TOKO MANUAL, PAJAK MANUAL)
+     INJEKSI UI EDIT: DATA BKU, TOKO/PENJUAL, PENERIMA HONOR/UPAH & TTD PENERIMA
      ======================================================================== */
   injectEnhancedModalSections() {
     const modal = document.getElementById('txDetailModal');
@@ -127,27 +130,28 @@ const APP = {
     const formContainer = docChkBox ? docChkBox.parentElement : null;
     if (!formContainer) return;
 
+    // 1. Bagian Edit Data BKU (No. Bukti ARKAS, Kode Kegiatan, Kode Rekening, Nominal)
     const bkuSec = document.createElement('div');
     bkuSec.id = 'manualBkuEditSection';
     bkuSec.className = 'bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5';
     bkuSec.innerHTML = `
-      <div class="text-xs font-bold text-slate-700 uppercase tracking-wide">Data Transaksi BKU (Kode Kegiatan, Kode Rekening, No. Bukti BKU & Nominal)</div>
+      <div class="text-xs font-bold text-slate-700 uppercase tracking-wide">Data Transaksi BKU ARKAS (No. Bukti BKU, Kode Kegiatan, Kode Rekening & Nominal)</div>
       <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-xs">
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal BKU</label>
           <input type="date" id="modalBkuTanggal" class="w-full border rounded px-2.5 py-1.5 bg-white" />
         </div>
         <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Kode Kegiatan (BKU)</label>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">No. Bukti BKU (ARKAS)</label>
+          <input type="text" id="modalBkuNoBukti" class="w-full border rounded px-2.5 py-1.5 bg-white font-mono font-bold text-slate-900" placeholder="BPU01" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Kode Kegiatan (ARKAS)</label>
           <input type="text" id="modalBkuKodeKeg" class="w-full border rounded px-2.5 py-1.5 bg-white font-mono" placeholder="06.07.01." />
         </div>
         <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Kode Rekening (BKU)</label>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Kode Rekening (ARKAS)</label>
           <input type="text" id="modalBkuKodeRek" class="w-full border rounded px-2.5 py-1.5 bg-white font-mono" placeholder="5.1.02.01.01.0024" />
-        </div>
-        <div>
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">No. Bukti BKU</label>
-          <input type="text" id="modalBkuNoBukti" class="w-full border rounded px-2.5 py-1.5 bg-white font-mono" placeholder="BPU01" />
         </div>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
@@ -163,27 +167,28 @@ const APP = {
     `;
     formContainer.insertBefore(bkuSec, docChkBox.parentElement.firstChild);
 
+    // 2. Bagian Edit Identitas & Tanda Tangan Toko / Penjual
     const vSel = document.getElementById('modalVendorSelect');
     if (vSel && vSel.parentElement) {
       const vendorWrapper = vSel.parentElement;
       const manualStoreDiv = document.createElement('div');
       manualStoreDiv.id = 'manualStoreSection';
-      manualStoreDiv.className = 'md:col-span-2 bg-amber-50/60 border border-amber-200 rounded-lg p-3 space-y-2 mt-1';
+      manualStoreDiv.className = 'md:col-span-2 bg-amber-50/70 border border-amber-200 rounded-lg p-3 space-y-2.5 mt-1';
       manualStoreDiv.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-bold text-amber-900">Identitas Toko / Penyedia (Input Manual)</span>
-          <button type="button" onclick="APP.fillManualStoreFromMaster()" class="text-[11px] bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 px-2 py-0.5 rounded font-medium">
-            Salin dari Pilihan Master di Atas
+          <span class="text-xs font-bold text-amber-900">Identitas & Tanda Tangan Penjual / Toko / Penyedia</span>
+          <button type="button" onclick="APP.fillManualStoreFromMaster()" class="text-[11px] bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 px-2.5 py-0.5 rounded font-medium">
+            Salin dari Master Penyedia
           </button>
         </div>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
           <div>
             <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Nama Toko / Penyedia</label>
-            <input type="text" id="modalStoreNama" placeholder="Ketik nama toko / penyedia..." class="w-full border rounded px-2.5 py-1.5 bg-white" />
+            <input type="text" id="modalStoreNama" oninput="APP.syncSigneePlaceholder()" placeholder="Ketik nama toko / penyedia..." class="w-full border rounded px-2.5 py-1.5 bg-white" />
           </div>
           <div>
-            <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Nama Pemilik / Pimpinan</label>
-            <input type="text" id="modalStorePimpinan" placeholder="Nama pemilik / petugas..." class="w-full border rounded px-2.5 py-1.5 bg-white" />
+            <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Nama Pemilik / Penandatangan Toko</label>
+            <input type="text" id="modalStorePimpinan" oninput="APP.syncSigneePlaceholder()" placeholder="Nama pemilik / penjual yang tanda tangan..." class="w-full border rounded px-2.5 py-1.5 bg-white" />
           </div>
           <div>
             <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Alamat Toko / Penyedia</label>
@@ -203,10 +208,37 @@ const APP = {
             </div>
           </div>
         </div>
+        <div class="pt-1.5 border-t border-amber-200/80 grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+          <div>
+            <label class="block text-[11px] font-semibold text-amber-950 mb-0.5">Nama Tanda Tangan Penerima (Kwitansi / BAST / Tanda Terima)</label>
+            <input type="text" id="modalCustomSigneeNama" placeholder="Otomatis dari pemilik toko / penerima honor, atau ketik manual..." class="w-full border border-amber-300 rounded px-2.5 py-1.5 bg-white font-semibold" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-semibold text-amber-950 mb-0.5">Keterangan / Jabatan Penandatangan Penerima</label>
+            <input type="text" id="modalCustomSigneeJabatan" placeholder="Contoh: Pemilik Toko / Narasumber / Tukang / Penerima..." class="w-full border border-amber-300 rounded px-2.5 py-1.5 bg-white" />
+          </div>
+        </div>
       `;
       vendorWrapper.parentElement.insertBefore(manualStoreDiv, vendorWrapper.nextSibling);
     }
 
+    // 3. Tombol Pilih Cepat dari Master Penerima Honor/Upah di atas daftar penerima
+    const recBox = document.getElementById('modalRecipientsContainer');
+    if (recBox && recBox.parentElement && !document.getElementById('masterRecipientQuickAddBar')) {
+      const quickBar = document.createElement('div');
+      quickBar.id = 'masterRecipientQuickAddBar';
+      quickBar.className = 'flex flex-wrap items-center gap-2 mb-2 text-xs bg-emerald-50/70 border border-emerald-200 rounded p-2';
+      quickBar.innerHTML = `
+        <span class="font-semibold text-emerald-900">Tambah dari Master Penerima Honor/Upah:</span>
+        <select id="modalMasterRecipientSelect" class="border rounded px-2 py-1 bg-white text-xs flex-1 min-w-[180px]"></select>
+        <button type="button" onclick="APP.addRecipientFromMaster()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded font-semibold text-[11px]">
+          + Masukkan ke Daftar
+        </button>
+      `;
+      recBox.parentElement.insertBefore(quickBar, recBox);
+    }
+
+    // 4. Bagian Pengaturan Pajak Manual
     const taxSel = document.getElementById('modalTaxScheme');
     if (taxSel && taxSel.parentElement) {
       const taxWrapper = taxSel.parentElement;
@@ -261,6 +293,46 @@ const APP = {
     document.getElementById('modalStoreAlamat').value = v.alamat || '';
     document.getElementById('modalStoreNpwp').value = v.npwp || '';
     document.getElementById('modalStorePkp').value = v.statusPKP || 'Non-PKP';
+
+    const signeeInp = document.getElementById('modalCustomSigneeNama');
+    if (signeeInp && !signeeInp.value.trim()) {
+      signeeInp.value = (v.pimpinan && v.pimpinan !== '-') ? v.pimpinan : v.nama;
+    }
+    const signeeJab = document.getElementById('modalCustomSigneeJabatan');
+    if (signeeJab && !signeeJab.value.trim()) {
+      signeeJab.value = v.nama || 'Penyedia / Penjual';
+    }
+  },
+
+  addRecipientFromMaster() {
+    const rId = document.getElementById('modalMasterRecipientSelect')?.value;
+    const r = this.state.recipients.find(x => x.id === rId);
+    if (!r) return;
+    this.addModalRecipientRow({
+      nama: r.nama,
+      jabatan: r.jabatan,
+      vol: 1,
+      satuan: 'Kali',
+      tarif: 0,
+      pphRate: r.defaultPph || 0
+    });
+    const signeeInp = document.getElementById('modalCustomSigneeNama');
+    if (signeeInp && !signeeInp.value.trim()) {
+      signeeInp.value = r.nama;
+    }
+    const signeeJab = document.getElementById('modalCustomSigneeJabatan');
+    if (signeeJab && !signeeJab.value.trim()) {
+      signeeJab.value = r.jabatan || 'Penerima';
+    }
+  },
+
+  syncSigneePlaceholder() {
+    const pimpinan = document.getElementById('modalStorePimpinan')?.value.trim();
+    const toko = document.getElementById('modalStoreNama')?.value.trim();
+    const signeeInp = document.getElementById('modalCustomSigneeNama');
+    if (signeeInp) {
+      signeeInp.placeholder = pimpinan || toko || 'Ketik nama penandatangan penerima...';
+    }
   },
 
   toggleManualTaxInputs() {
@@ -341,8 +413,8 @@ const APP = {
   },
 
   /* ========================================================================
-     NORMALISASI & PEMETAAN AKURAT KODE KEGIATAN, KODE REKENING, & NO. BUKTI BKU
-     Mempertahankan isi kolom BKU asli dan mencegah tertukar antar-kolom
+     NORMALISASI & PEMETAAN AKURAT KODE KEGIATAN, KODE REKENING, & NO. BUKTI ARKAS
+     Menjaga penulisan No. Bukti BKU sesuai persis dengan yang tertulis di ARKAS
      ======================================================================== */
   disentangleBkuColumns(rawKeg, rawRek, rawBukti, rawUraian) {
     let keg = String(rawKeg ?? '').replace(/\s+/g, '').trim();
@@ -350,46 +422,41 @@ const APP = {
     let bukti = String(rawBukti ?? '').replace(/\s+/g, ' ').trim();
     let uraian = String(rawUraian ?? '').replace(/\s+/g, ' ').trim();
 
-    // Pola baku ARKAS:
-    // 1. Kode Kegiatan: 3 segmen 2-digit dipisah titik (contoh: 06.07.01. atau 03.03.44)
+    // Pola ARKAS:
     const reKegExact = /^(\d{2}\.\d{2}\.\d{2}\.?)$/;
     const reKegInText = /(\d{2}\.\d{2}\.\d{2}\.?)/;
 
-    // 2. Kode Rekening: akun 4 s.d. 6 segmen dipisah titik (contoh: 5.1.02.01.01.0024, 5.2.02.10.01.0002, 2.1.01.05.01.0001)
     const reRekExact = /^(\d(?:\.\d{1,4}){3,6}\.?)$/;
     const reRekInText = /(\d\.\d(?:\.\d{2}){2,4}(?:\.\d{2,4})?\.?)/;
 
-    // 3. No. Bukti BKU: BPU01, BBU01, BPK01, STS01, SP2D..., dll.
-    const reBuktiPrefix = /((?:BPU|BBU|BPK|STS|SP2D|KWT|BKM|BKK)[A-Z0-9\-\/\.]*)/i;
+    // Pola No. Bukti ARKAS (BPU01, BBU01, BPK01, STS01, atau format nomor bukti ARKAS lainnya)
+    const reBuktiPrefix = /((?:BPU|BBU|BPK|STS|SP2D|KWT|BKM|BKK)[A-Z0-9\-\/\._]*)/i;
 
     let finalKeg = (keg && keg !== '-') ? keg : '';
     let finalRek = (rek && rek !== '-') ? rek : '';
     let finalBukti = (bukti && bukti !== '-') ? bukti : '';
 
-    // Koreksi hanya jika isi kolom tertukar akibat pergeseran koordinat PDF:
-    // A. Jika kolom Kode Kegiatan berisi Kode Rekening atau No. Bukti
+    // Koreksi hanya bila nilai kolom jelas tertukar akibat pergeseran koordinat PDF:
     if (finalKeg) {
       if (reRekExact.test(finalKeg) && !finalRek) {
         finalRek = finalKeg;
         finalKeg = '';
       } else if (reBuktiPrefix.test(finalKeg) && !reKegExact.test(finalKeg)) {
-        if (!finalBukti) finalBukti = finalKeg.match(reBuktiPrefix)[1].toUpperCase();
+        if (!finalBukti) finalBukti = finalKeg.match(reBuktiPrefix)[1];
         finalKeg = '';
       }
     }
 
-    // B. Jika kolom Kode Rekening berisi Kode Kegiatan atau No. Bukti
     if (finalRek) {
       if (reKegExact.test(finalRek)) {
         if (!finalKeg) finalKeg = finalRek;
         finalRek = '';
       } else if (reBuktiPrefix.test(finalRek) && !reRekExact.test(finalRek)) {
-        if (!finalBukti) finalBukti = finalRek.match(reBuktiPrefix)[1].toUpperCase();
+        if (!finalBukti) finalBukti = finalRek.match(reBuktiPrefix)[1];
         finalRek = '';
       }
     }
 
-    // C. Jika kolom No. Bukti BKU berisi Kode Rekening atau Kode Kegiatan
     if (finalBukti) {
       const compactBukti = finalBukti.replace(/\s+/g, '');
       if (reRekExact.test(compactBukti)) {
@@ -401,7 +468,6 @@ const APP = {
       }
     }
 
-    // D. Jika salah satu kolom masih kosong karena menempel di kolom tetangga atau awal Uraian
     const combinedNarrow = [keg, rek, bukti].filter(s => s && s !== '-').join(' ');
 
     if (!finalRek) {
@@ -438,11 +504,11 @@ const APP = {
     if (!finalBukti) {
       const mBuktiPool = combinedNarrow.match(reBuktiPrefix);
       if (mBuktiPool) {
-        finalBukti = mBuktiPool[1].toUpperCase();
+        finalBukti = mBuktiPool[1];
       } else {
-        const mBuktiUraian = uraian.match(/^((?:BPU|BBU|BPK|STS|SP2D|KWT)[A-Z0-9\-\/]*)\s+(.+)$/i);
+        const mBuktiUraian = uraian.match(/^((?:BPU|BBU|BPK|STS|SP2D|KWT|BKM|BKK)[A-Z0-9\-\/\._]*)\s+(.+)$/i);
         if (mBuktiUraian) {
-          finalBukti = mBuktiUraian[1].toUpperCase();
+          finalBukti = mBuktiUraian[1];
           uraian = mBuktiUraian[2].trim();
         }
       }
@@ -450,9 +516,9 @@ const APP = {
       uraian = uraian.slice(finalBukti.length).trim();
     }
 
-    // Jika finalBukti memiliki spasi internal akibat pecahan baris OCR (misal "BPU 01"), rapatkan
-    if (finalBukti && /^(?:BPU|BBU|BPK|STS|SP2D|KWT)\s+\d+$/i.test(finalBukti)) {
-      finalBukti = finalBukti.replace(/\s+/g, '').toUpperCase();
+    // Jika pecahan PDF memisahkan awalan kode dengan angkanya (misal "BPU 01"), rapatkan sesuai format ARKAS ("BPU01")
+    if (finalBukti && /^(?:BPU|BBU|BPK|STS|SP2D|KWT|BKM|BKK)\s+\d+$/i.test(finalBukti)) {
+      finalBukti = finalBukti.replace(/\s+/g, '');
     }
 
     return {
@@ -552,8 +618,9 @@ const APP = {
       warnings.push(`Wajib Meterai Rp10.000 (>= ${TAX_UTILS.formatRupiah(rules.batasMeterai)})`);
     }
     const namaToko = (tx.namaTokoManual || '').trim();
-    if (!namaToko && !tx.vendorId && !['HONOR', 'SPPD'].includes(tx.category)) {
-      warnings.push('Nama Toko belum diisi (klik Edit)');
+    const hasRecipients = Array.isArray(tx.recipients) && tx.recipients.length > 0;
+    if (!namaToko && !tx.vendorId && !hasRecipients && !['HONOR', 'SPPD'].includes(tx.category)) {
+      warnings.push('Nama Toko / Penerima belum diisi (klik Edit)');
     }
     if (tx.category === 'HONOR' && tx.recipients) {
       const over = tx.recipients.some(r => Number(r.tarif) > Number(rules.batasHonor));
@@ -624,7 +691,8 @@ const APP = {
     );
 
     const baseTx = {
-      id: 'tx_' + Date.now() + '_' + seqIndex,
+      id: 'tx_' + Date.now() + '_' + seqIndex + '_' + Math.random().toString(36).slice(2, 6),
+      rowOrder: seqIndex,
       tanggal: rawObj.tanggal,
       tanggalPesan: rawObj.tanggal,
       kodeKegiatan: cleanCols.kodeKegiatan,
@@ -640,6 +708,8 @@ const APP = {
       alamatTokoManual: '',
       npwpTokoManual: '',
       statusPkpManual: 'Non-PKP',
+      customSigneeNama: '',
+      customSigneeJabatan: '',
       noInvoice: '',
       taxMode: 'BEBAS',
       taxScheme: 'BEBAS',
@@ -830,7 +900,7 @@ const APP = {
         kegXs.push(cx);
       } else if (/^\d\.\d(?:\.\d{2}){2,4}(?:\.\d{2,4})?\.?$/.test(txt)) {
         rekXs.push(cx);
-      } else if (/^(?:BPU|BBU|BPK|STS|SP2D|KWT)[A-Z0-9\-\/]*$/i.test(txt)) {
+      } else if (/^(?:BPU|BBU|BPK|STS|SP2D|KWT|BKM|BKK)[A-Z0-9\-\/\._]*$/i.test(txt)) {
         buktiXs.push(cx);
       }
     }
@@ -901,7 +971,7 @@ const APP = {
   },
 
   /* ========================================================================
-     PARSER BKU ARKAS FORMAT PDF — PENGUNCIAN KOLOM & ANTI-TUKAR IDENTITAS
+     PARSER BKU ARKAS FORMAT PDF — SETIAP BARIS DISIMPAN TERPISAH
      ======================================================================== */
   async parseBKUPdf(arrayBuffer) {
     const pdfjs = await this.ensurePdfJsLoaded();
@@ -1079,6 +1149,7 @@ const APP = {
         const verified = this.disentangleBkuColumns(cols.keg, cols.rek, cols.bukti, cols.uraian);
         const amounts = this.extractLockedRowAmounts(bandItems, currAnchor.vy, pageWidth, colBounds);
 
+        // Setiap baris valid langsung dimasukkan tanpa digabung meskipun kode kegiatan/uraiannya sama
         if (verified.uraian && (amounts.penerimaan > 0 || amounts.pengeluaran > 0)) {
           txRows.push({
             tanggal: this.normalizeDate(extractedDate),
@@ -1098,7 +1169,7 @@ const APP = {
   },
 
   /* ========================================================================
-     PARSER BKU ARKAS FORMAT EXCEL / CSV (SHEETJS) — LANGSUNG DARI KOLOM BKU
+     PARSER BKU ARKAS FORMAT EXCEL / CSV — SETIAP BARIS TETAP TERPISAH
      ======================================================================== */
   parseBKUExcel(arrayBuffer) {
     const data = new Uint8Array(arrayBuffer);
@@ -1157,7 +1228,7 @@ const APP = {
   },
 
   /* ========================================================================
-     HANDLER UNGGAH BKU (MENDUKUNG GABUNG BULAN BERIKUTNYA TANPA MENIMPA)
+     HANDLER UNGGAH BKU — MEMPERTAHANKAN SEMUA TRANSAKSI WALAU KEGIATAN SAMA
      ======================================================================== */
   handleBKUUpload(event) {
     const file = event.target.files[0];
@@ -1168,7 +1239,7 @@ const APP = {
 
     reader.onload = async (e) => {
       try {
-        this.showUploadStatus('Membaca file BKU...');
+        this.showUploadStatus('Membaca file BKU ARKAS...');
         const parsed = isPdf
           ? await this.parseBKUPdf(e.target.result)
           : this.parseBKUExcel(e.target.result);
@@ -1196,17 +1267,33 @@ const APP = {
         if (existingTxs.length > 0) {
           const mergeChoice = confirm(
             `Sudah terdapat ${existingTxs.length} baris BKU pada TA ${detectedYear}.\n\n` +
-            `• Klik OK untuk MENGGABUNGKAN bulan baru ini dengan data yang sudah ada.\n` +
+            `• Klik OK untuk MENGGABUNGKAN bulan baru ini dengan data yang sudah ada (kegiatan yang sama tetap tercatat masing-masing).\n` +
             `• Klik Cancel untuk MENGGANTI seluruh data TA ${detectedYear} dengan file ini.`
           );
           if (mergeChoice) {
-            const map = new Map();
-            existingTxs.forEach(t => map.set(`${t.tanggal}|${t.noBukti}|${t.uraian}`, t));
-            parsed.forEach(t => {
-              const key = `${t.tanggal}|${t.noBukti}|${t.uraian}`;
-              if (!map.has(key)) map.set(key, t);
+            // Gunakan kunci lengkap agar baris berbeda dengan kegiatan/uraian sama TIDAK terhapus
+            const existingSigCounts = new Map();
+            existingTxs.forEach(t => {
+              const sig = `${t.tanggal}|${t.noBukti}|${t.kodeKegiatan}|${t.kodeRekening}|${t.uraian}|${t.pengeluaran}|${t.penerimaan}`;
+              existingSigCounts.set(sig, (existingSigCounts.get(sig) || 0) + 1);
             });
-            finalTxs = Array.from(map.values()).sort((a, b) => a.tanggal.localeCompare(b.tanggal));
+
+            const parsedSigSeen = new Map();
+            const addedTxs = [];
+            for (const t of parsed) {
+              const sig = `${t.tanggal}|${t.noBukti}|${t.kodeKegiatan}|${t.kodeRekening}|${t.uraian}|${t.pengeluaran}|${t.penerimaan}`;
+              const seenCount = (parsedSigSeen.get(sig) || 0) + 1;
+              parsedSigSeen.set(sig, seenCount);
+              if (seenCount > (existingSigCounts.get(sig) || 0)) {
+                addedTxs.push(t);
+              }
+            }
+
+            finalTxs = [...existingTxs, ...addedTxs].sort((a, b) => {
+              const cmpDate = a.tanggal.localeCompare(b.tanggal);
+              if (cmpDate !== 0) return cmpDate;
+              return (a.rowOrder ?? 0) - (b.rowOrder ?? 0);
+            });
           }
         }
 
@@ -1233,9 +1320,7 @@ const APP = {
     const yr = this.state.activeYear;
     const samples = [
       {
-        id: `sample_${yr}_1`,
         tanggal: `${yr}-01-20`,
-        tanggalPesan: `${yr}-01-20`,
         kodeKegiatan: '-',
         kodeRekening: '-',
         noBukti: 'BBU01',
@@ -1245,9 +1330,7 @@ const APP = {
         saldo: 22090000
       },
       {
-        id: `sample_${yr}_2`,
         tanggal: `${yr}-01-23`,
-        tanggalPesan: `${yr}-01-23`,
         kodeKegiatan: '06.07.01.',
         kodeRekening: '5.1.02.02.01.0061',
         noBukti: 'BPU01',
@@ -1257,16 +1340,14 @@ const APP = {
         saldo: 21940000
       },
       {
-        id: `sample_${yr}_3`,
-        tanggal: `${yr}-02-25`,
-        tanggalPesan: `${yr}-02-20`,
-        kodeKegiatan: '05.09.02.',
-        kodeRekening: '5.2.02.10.01.0002',
-        noBukti: 'BPU12',
-        uraian: 'Personal Computer-Laptop',
+        tanggal: `${yr}-02-23`,
+        kodeKegiatan: '06.07.01.',
+        kodeRekening: '5.1.02.02.01.0061',
+        noBukti: 'BPU05',
+        uraian: 'Belanja Jasa Listrik-Belanja Jasa Listrik',
         penerimaan: 0,
-        pengeluaran: 8500000,
-        saldo: 11952350
+        pengeluaran: 155000,
+        saldo: 21785000
       }
     ];
 
@@ -1285,7 +1366,7 @@ const APP = {
   },
 
   /* ========================================================================
-     RENDER DASHBOARD & TABEL BKU
+     RENDER DASHBOARD & TABEL BKU (MENAMPILKAN MASING-MASING TRANSAKSI)
      ======================================================================== */
   updateDashboardStats() {
     const txs = this.getActiveYearData().transactions;
@@ -1298,6 +1379,49 @@ const APP = {
     document.getElementById('stat-pengeluaran').textContent = TAX_UTILS.formatRupiah(totalKeluar);
     document.getElementById('stat-saldo').textContent = TAX_UTILS.formatRupiah(lastSaldo);
     document.getElementById('stat-jumlah-tx').textContent = `${belanjaCount} Pengeluaran`;
+  },
+
+  getSigneeDisplayInfo(tx) {
+    const customNama = (tx.customSigneeNama || '').trim();
+    const customJabatan = (tx.customSigneeJabatan || '').trim();
+
+    if (customNama) {
+      return { nama: customNama, jabatan: customJabatan };
+    }
+
+    if (Array.isArray(tx.recipients) && tx.recipients.length > 0) {
+      if (tx.recipients.length === 1) {
+        return {
+          nama: tx.recipients[0].nama || '',
+          jabatan: tx.recipients[0].jabatan || 'Penerima'
+        };
+      }
+      return {
+        nama: `${tx.recipients[0].nama}, dkk (${tx.recipients.length} orang)`,
+        jabatan: tx.recipients[0].jabatan || 'Para Penerima'
+      };
+    }
+
+    if ((tx.namaTokoManual || '').trim() !== '') {
+      const pimpinan = (tx.pimpinanTokoManual || '').trim();
+      const toko = tx.namaTokoManual.trim();
+      return {
+        nama: (pimpinan && pimpinan !== '-') ? pimpinan : toko,
+        jabatan: toko
+      };
+    }
+
+    if (tx.vendorId) {
+      const v = this.state.vendors.find(x => x.id === tx.vendorId);
+      if (v) {
+        return {
+          nama: (v.pimpinan && v.pimpinan !== '-') ? v.pimpinan : v.nama,
+          jabatan: v.nama
+        };
+      }
+    }
+
+    return { nama: '', jabatan: '' };
   },
 
   renderBKUTable() {
@@ -1327,13 +1451,13 @@ const APP = {
       return;
     }
 
-    tbody.innerHTML = filtered.map(tx => {
+    tbody.innerHTML = filtered.map((tx, idx) => {
       const isBelanja = tx.pengeluaran > 0 && !tx.isTaxRow && !tx.isMutation;
       const badges = (tx.activeDocs || []).map(d =>
         `<span class="inline-block bg-emerald-50 text-emerald-800 border border-emerald-200 px-1.5 py-0.5 rounded text-[10px] font-medium mr-1 mb-1">${docNames[d] || d}</span>`
       ).join('');
 
-      const namaToko = (tx.namaTokoManual || '').trim();
+      const signee = this.getSigneeDisplayInfo(tx);
       const warnings = isBelanja ? this.validateCompliance(tx) : [];
       const complianceHtml = !isBelanja
         ? `<span class="text-slate-400 text-[11px]">${tx.isMutation ? 'Mutasi Kas/Bank' : tx.isTaxRow ? 'Pungut/Setor Pajak' : 'Penerimaan Dana'}</span>`
@@ -1350,13 +1474,14 @@ const APP = {
       return `
         <tr class="hover:bg-slate-50 align-top">
           <td class="p-3 whitespace-nowrap">
+            <div class="text-[10px] text-slate-400 font-semibold">#${idx + 1}</div>
             <div class="font-semibold text-slate-800">${TAX_UTILS.formatTanggalIndo(tx.tanggal)}</div>
-            <div class="text-[11px] text-slate-600 font-mono">No. Bukti BKU: <strong>${tx.noBukti}</strong></div>
+            <div class="text-[11px] text-slate-700 font-mono">No. Bukti: <strong>${tx.noBukti}</strong></div>
           </td>
           <td class="p-3">
-            <div class="text-[11px] font-mono text-emerald-700 font-semibold">Kode Keg: ${tx.kodeKegiatan} • Kode Rek: ${tx.kodeRekening}</div>
+            <div class="text-[11px] font-mono text-emerald-700 font-semibold">No. Keg: ${tx.kodeKegiatan} • No. Rek: ${tx.kodeRekening}</div>
             <div class="text-slate-800 font-medium mt-0.5">${tx.uraian}</div>
-            ${namaToko ? `<div class="text-[11px] text-slate-500 mt-0.5">Toko: <strong>${namaToko}</strong></div>` : ''}
+            ${signee.nama ? `<div class="text-[11px] text-slate-600 mt-0.5">Penerima / Toko: <strong>${signee.nama}</strong>${signee.jabatan && signee.jabatan !== signee.nama ? ` (${signee.jabatan})` : ''}</div>` : ''}
           </td>
           <td class="p-3 text-right whitespace-nowrap">${nominalCell}</td>
           <td class="p-3 max-w-xs">${badges || '-'}</td>
@@ -1364,7 +1489,7 @@ const APP = {
           <td class="p-3 text-center whitespace-nowrap">
             ${isBelanja ? `
               <div class="flex items-center justify-center gap-1.5">
-                <button onclick="APP.openTxModal('${tx.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded font-semibold text-[11px]" title="Edit Kode Rekening, No. Bukti, Pengeluaran, Toko, Pajak">Edit</button>
+                <button onclick="APP.openTxModal('${tx.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded font-semibold text-[11px]" title="Edit No. BKU, Rekening, Penerima/Toko, Pajak">Edit</button>
                 <button onclick="APP.jumpToSPJ('${tx.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded font-semibold text-[11px]">Cetak SPJ</button>
               </div>
             ` : '-'}
@@ -1383,7 +1508,7 @@ const APP = {
     const txs = this.getActiveYearData().transactions.filter(t => t.pengeluaran > 0 && !t.isTaxRow && !t.isMutation);
 
     sel.innerHTML = txs.map((t, idx) =>
-      `<option value="${t.id}">[${idx + 1}] ${t.noBukti} (${t.kodeRekening}) — ${t.uraian.slice(0, 48)} (${TAX_UTILS.formatRupiah(t.pengeluaran)})</option>`
+      `<option value="${t.id}">[${idx + 1}] ${t.noBukti} | Keg: ${t.kodeKegiatan} | Rek: ${t.kodeRekening} — ${t.uraian.slice(0, 42)} (${TAX_UTILS.formatRupiah(t.pengeluaran)})</option>`
     ).join('');
 
     if (txs.length === 0) {
@@ -1404,20 +1529,37 @@ const APP = {
     const year = this.state.activeYear;
     const profile = this.state.profile;
     const rules = this.state.rules;
+    const signee = this.getSigneeDisplayInfo(tx);
 
     let vendor = null;
     if ((tx.namaTokoManual || '').trim() !== '') {
       vendor = {
         id: 'manual',
         nama: tx.namaTokoManual.trim(),
-        pimpinan: (tx.pimpinanTokoManual || '').trim() || '-',
+        pimpinan: signee.nama || (tx.pimpinanTokoManual || '').trim() || '-',
         alamat: (tx.alamatTokoManual || '').trim() || '-',
         npwp: (tx.npwpTokoManual || '').trim(),
         statusPKP: tx.statusPkpManual || 'Non-PKP',
         isSiplah: false
       };
     } else if (tx.vendorId) {
-      vendor = this.state.vendors.find(v => v.id === tx.vendorId) || null;
+      const baseV = this.state.vendors.find(v => v.id === tx.vendorId);
+      if (baseV) {
+        vendor = {
+          ...baseV,
+          pimpinan: signee.nama || baseV.pimpinan
+        };
+      }
+    } else if (signee.nama) {
+      vendor = {
+        id: 'signee_custom',
+        nama: signee.jabatan || signee.nama,
+        pimpinan: signee.nama,
+        alamat: '-',
+        npwp: '',
+        statusPKP: 'Non-PKP',
+        isSiplah: false
+      };
     }
 
     const padNo = String(indexSeq + 1).padStart(3, '0');
@@ -1483,6 +1625,7 @@ const APP = {
       profile,
       rules,
       vendor,
+      signee,
       kodeKegiatan: tx.kodeKegiatan || '-',
       kodeRekening: tx.kodeRekening || '-',
       noBukti: tx.noBukti || '-',
@@ -1492,6 +1635,53 @@ const APP = {
       tax,
       items
     };
+  },
+
+  /* ========================================================================
+     SINKRONISASI HASIL RENDER SPJ DENGAN NO. BUKTI ARKAS & TTD PENERIMA
+     ======================================================================== */
+  applyUserOverridesToRenderedSPJ(canvas, tx, ctx) {
+    const sheets = canvas.querySelectorAll('.spj-sheet');
+    if (!sheets.length) return;
+
+    const signeeNama = ctx.signee?.nama || '';
+
+    sheets.forEach(sheet => {
+      // Pastikan baris info kode rekening / no bukti BKU selalu menampilkan nilai asli dari ARKAS
+      sheet.querySelectorAll('td, div, span, p').forEach(el => {
+        if (el.children.length > 0) return;
+        const txt = el.textContent.trim();
+
+        // Jika ada placeholder tanda penerima kosong "...................." dan user sudah mengisi nama penerima/toko
+        if (signeeNama && /^\.{6,}$/.test(txt)) {
+          el.textContent = signeeNama;
+          el.style.fontWeight = 'bold';
+          el.style.textDecoration = 'underline';
+        }
+        if (signeeNama && /^\(\s*\.{5,}\s*\)$/.test(txt)) {
+          el.textContent = `(${signeeNama})`;
+          el.style.fontWeight = 'bold';
+        }
+      });
+
+      // Sisipkan/pastikan identitas No. Bukti BKU ARKAS, Kode Kegiatan, & Kode Rekening muncul jelas di bagian atas tiap lembar
+      if (!sheet.querySelector('.arkas-ref-strip')) {
+        const refStrip = document.createElement('div');
+        refStrip.className = 'arkas-ref-strip';
+        refStrip.style.cssText = 'font-size:8.5pt; color:#334155; border-bottom:1px dashed #94a3b8; padding-bottom:4px; margin-bottom:8px; display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px;';
+        refStrip.innerHTML = `
+          <span><strong>No. Bukti BKU:</strong> ${tx.noBukti || '-'}</span>
+          <span><strong>Kode Kegiatan:</strong> ${tx.kodeKegiatan || '-'}</span>
+          <span><strong>Kode Rekening:</strong> ${tx.kodeRekening || '-'}</span>
+        `;
+        const kop = sheet.querySelector('.kop-surat');
+        if (kop && kop.nextSibling) {
+          sheet.insertBefore(refStrip, kop.nextSibling);
+        } else {
+          sheet.insertBefore(refStrip, sheet.firstChild);
+        }
+      }
+    });
   },
 
   renderSPJPreview() {
@@ -1525,6 +1715,7 @@ const APP = {
     };
 
     canvas.innerHTML = docsToRender.map(d => (renderMap[d] ? renderMap[d]() : '')).join('');
+    this.applyUserOverridesToRenderedSPJ(canvas, tx, ctx);
   },
 
   printSPJ() {
@@ -1538,7 +1729,8 @@ const APP = {
     const content = document.getElementById('spjPreviewCanvas').innerHTML;
     const txId = document.getElementById('spjTransactionSelect').value;
     const tx = this.getActiveYearData().transactions.find(t => t.id === txId);
-    const fileName = `SPJ_BOSP_${this.state.activeYear}_${tx ? tx.noBukti : 'Dokumen'}.doc`;
+    const safeBukti = (tx ? tx.noBukti : 'Dokumen').replace(/[\\\/:*?"<>|]/g, '-');
+    const fileName = `SPJ_BOSP_${this.state.activeYear}_${safeBukti}.doc`;
 
     const wordHtml = `
       <html xmlns:o='urn:schemas-microsoft-com:office:office'
@@ -1596,13 +1788,13 @@ const APP = {
     if (!tx) return;
     this.currentEditingTxId = txId;
 
-    document.getElementById('modalTxSubtitle').textContent = `No. Bukti: ${tx.noBukti} • Kode Rek: ${tx.kodeRekening} • ${TAX_UTILS.formatTanggalIndo(tx.tanggal)}`;
+    document.getElementById('modalTxSubtitle').textContent = `No. Bukti: ${tx.noBukti} • No. Keg: ${tx.kodeKegiatan} • No. Rek: ${tx.kodeRekening}`;
 
     if (document.getElementById('modalBkuTanggal')) {
       document.getElementById('modalBkuTanggal').value = tx.tanggal || '';
+      document.getElementById('modalBkuNoBukti').value = tx.noBukti || '';
       document.getElementById('modalBkuKodeKeg').value = tx.kodeKegiatan || '';
       document.getElementById('modalBkuKodeRek').value = tx.kodeRekening || '';
-      document.getElementById('modalBkuNoBukti').value = tx.noBukti || '';
       document.getElementById('modalBkuUraian').value = tx.uraian || '';
       document.getElementById('modalBkuPengeluaran').value = tx.pengeluaran || 0;
     }
@@ -1627,9 +1819,15 @@ const APP = {
     `).join('');
 
     const vSel = document.getElementById('modalVendorSelect');
-    vSel.innerHTML = `<option value="">-- Input Toko Secara Manual di Bawah --</option>` +
+    vSel.innerHTML = `<option value="">-- Input Toko / Penerima Secara Manual di Bawah --</option>` +
       this.state.vendors.map(v => `<option value="${v.id}">${v.nama} (${v.statusPKP})</option>`).join('');
     vSel.value = tx.vendorId || '';
+
+    const rMasterSel = document.getElementById('modalMasterRecipientSelect');
+    if (rMasterSel) {
+      rMasterSel.innerHTML = `<option value="">-- Pilih dari Master Penerima Honor/Upah --</option>` +
+        this.state.recipients.map(r => `<option value="${r.id}">${r.nama} — ${r.jabatan}</option>`).join('');
+    }
 
     if (document.getElementById('modalStoreNama')) {
       document.getElementById('modalStoreNama').value = tx.namaTokoManual || '';
@@ -1637,6 +1835,9 @@ const APP = {
       document.getElementById('modalStoreAlamat').value = tx.alamatTokoManual || '';
       document.getElementById('modalStoreNpwp').value = tx.npwpTokoManual || '';
       document.getElementById('modalStorePkp').value = tx.statusPkpManual || 'Non-PKP';
+      document.getElementById('modalCustomSigneeNama').value = tx.customSigneeNama || '';
+      document.getElementById('modalCustomSigneeJabatan').value = tx.customSigneeJabatan || '';
+      this.syncSigneePlaceholder();
     }
 
     document.getElementById('modalTanggalPesan').value = tx.tanggalPesan || tx.tanggal;
@@ -1779,9 +1980,9 @@ const APP = {
     if (document.getElementById('modalBkuTanggal')) {
       const oldPengeluaran = tx.pengeluaran;
       tx.tanggal = document.getElementById('modalBkuTanggal').value || tx.tanggal;
+      tx.noBukti = document.getElementById('modalBkuNoBukti').value.trim() || tx.noBukti;
       tx.kodeKegiatan = document.getElementById('modalBkuKodeKeg').value.trim() || '-';
       tx.kodeRekening = document.getElementById('modalBkuKodeRek').value.trim() || '-';
-      tx.noBukti = document.getElementById('modalBkuNoBukti').value.trim() || tx.noBukti;
       tx.uraian = document.getElementById('modalBkuUraian').value.trim() || tx.uraian;
       tx.pengeluaran = Number(document.getElementById('modalBkuPengeluaran').value) || 0;
 
@@ -1800,6 +2001,8 @@ const APP = {
       tx.alamatTokoManual = document.getElementById('modalStoreAlamat').value.trim();
       tx.npwpTokoManual = document.getElementById('modalStoreNpwp').value.trim();
       tx.statusPkpManual = document.getElementById('modalStorePkp').value;
+      tx.customSigneeNama = document.getElementById('modalCustomSigneeNama').value.trim();
+      tx.customSigneeJabatan = document.getElementById('modalCustomSigneeJabatan').value.trim();
     }
 
     tx.tanggalPesan = document.getElementById('modalTanggalPesan').value;
