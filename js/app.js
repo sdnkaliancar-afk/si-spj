@@ -1,6 +1,6 @@
 /**
- * SI-SPJ BOSP — Core Engine: Multi-Year Storage, ARKAS PDF (Digital + Auto-OCR) & Excel Parser
- * Fitur: Pembacaan Akurat Nilai Uang & Kegiatan BKU, Input Nama Toko Manual, & Pajak Manual
+ * SI-SPJ BOSP — Core Engine: Multi-Year Storage, ARKAS PDF (Strict Column-Lock & Auto-OCR) & Excel Parser
+ * Fokus Nominal Pengeluaran, Penguncian Baris Kegiatan Anti-Geser, Nama Toko Manual, & Pajak Manual
  */
 
 const STORAGE_KEY = 'si_spj_bosp_v1';
@@ -127,12 +127,11 @@ const APP = {
     const formContainer = docChkBox ? docChkBox.parentElement : null;
     if (!formContainer) return;
 
-    // 1. Bagian Koreksi Data BKU (Tanggal, No Bukti, Kode Kegiatan, Kode Rekening, Uraian, Nominal)
     const bkuSec = document.createElement('div');
     bkuSec.id = 'manualBkuEditSection';
     bkuSec.className = 'bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-2.5';
     bkuSec.innerHTML = `
-      <div class="text-xs font-bold text-slate-700 uppercase tracking-wide">Data Transaksi BKU (Koreksi Nilai Uang & Kegiatan)</div>
+      <div class="text-xs font-bold text-slate-700 uppercase tracking-wide">Data Transaksi BKU (Nilai Pengeluaran & Kegiatan)</div>
       <div class="grid grid-cols-1 md:grid-cols-4 gap-2.5 text-xs">
         <div>
           <label class="block text-[11px] font-semibold text-slate-600 mb-1">Tanggal BKU</label>
@@ -153,7 +152,7 @@ const APP = {
       </div>
       <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
         <div class="md:col-span-2">
-          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Uraian Transaksi BKU</label>
+          <label class="block text-[11px] font-semibold text-slate-600 mb-1">Uraian Kegiatan BKU</label>
           <input type="text" id="modalBkuUraian" class="w-full border rounded px-2.5 py-1.5 bg-white" />
         </div>
         <div>
@@ -164,7 +163,6 @@ const APP = {
     `;
     formContainer.insertBefore(bkuSec, docChkBox.parentElement.firstChild);
 
-    // 2. Bagian Input Nama Toko Manual
     const vSel = document.getElementById('modalVendorSelect');
     if (vSel && vSel.parentElement) {
       const vendorWrapper = vSel.parentElement;
@@ -194,7 +192,7 @@ const APP = {
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">NPWP (Opsional)</label>
-              <input type="text" id="modalStoreNpwp" placeholder="Kosongkan jika non-NPWP" class="w-full border rounded px-2 py-1.5 bg-white font-mono" />
+              <input type="text" id="modalStoreNpwp" placeholder="Kosongkan jika non-NPWP" class="w-full border rounded px-2.5 py-1.5 bg-white font-mono" />
             </div>
             <div>
               <label class="block text-[11px] font-semibold text-slate-600 mb-0.5">Status PKP</label>
@@ -209,7 +207,6 @@ const APP = {
       vendorWrapper.parentElement.insertBefore(manualStoreDiv, vendorWrapper.nextSibling);
     }
 
-    // 3. Bagian Pengaturan Pajak Manual (Kena / Tidak Kena Pajak)
     const taxSel = document.getElementById('modalTaxScheme');
     if (taxSel && taxSel.parentElement) {
       const taxWrapper = taxSel.parentElement;
@@ -344,7 +341,7 @@ const APP = {
   },
 
   /* ========================================================================
-     RULE ENGINE KLASIFIKASI TRANSAKSI BKU ARKAS (PAJAK DEFAULT MANUAL/BEBAS)
+     RULE ENGINE KLASIFIKASI TRANSAKSI BKU ARKAS (FOKUS PENGELUARAN BELANJA)
      ======================================================================== */
   classifyTransaction(tx) {
     const uraian = (tx.uraian || '').toLowerCase();
@@ -433,7 +430,7 @@ const APP = {
     }
     const namaToko = (tx.namaTokoManual || '').trim();
     if (!namaToko && !tx.vendorId && !['HONOR', 'SPPD'].includes(tx.category)) {
-      warnings.push('Nama Toko/Penyedia belum diisi (klik Edit)');
+      warnings.push('Nama Toko belum diisi (klik Edit)');
     }
     if (tx.category === 'HONOR' && tx.recipients) {
       const over = tx.recipients.some(r => Number(r.tarif) > Number(rules.batasHonor));
@@ -477,17 +474,14 @@ const APP = {
     str = str.replace(/([.,])\s+(\d{2})$/, '$1$2');
     str = str.replace(/(\d{3})\s+00$/, '$1,00');
 
-    // Ambil token angka valid pertama jika ada sisa teks
     const numToken = str.match(/[0-9][0-9.,]*/);
     if (!numToken) return 0;
     str = numToken[0];
 
     // Format ARKAS selalu memakai 2 digit sen di belakang (,00 atau .00)
-    // Contoh: "22.090.000,00", "5.400,00", "0,00", "8.500.000.00"
     const decMatch = str.match(/^(.+)[.,](\d{2})$/);
     if (decMatch) {
       const intPart = decMatch[1];
-      // Pastikan bagian depan memang bilangan bulat (misal "0", "500", "5.400", "22.090.000")
       if (/^\d{1,3}([.,]\d{3})*$/.test(intPart) || /^\d+$/.test(intPart)) {
         const cleanInt = intPart.replace(/[.,]/g, '');
         const n = parseInt(cleanInt, 10);
@@ -495,7 +489,6 @@ const APP = {
       }
     }
 
-    // Jika tidak memiliki 2 digit desimal di akhir (misal "150.000" atau "450000")
     const digitsOnly = str.replace(/[.,]/g, '');
     const parsed = parseInt(digitsOnly, 10);
     return isNaN(parsed) ? 0 : parsed;
@@ -513,7 +506,6 @@ const APP = {
       penerimaan: rawObj.penerimaan || 0,
       pengeluaran: rawObj.pengeluaran || 0,
       saldo: rawObj.saldo || 0,
-      // Nama toko dibuat manual (kosong secara default)
       vendorId: '',
       namaTokoManual: '',
       pimpinanTokoManual: '',
@@ -521,7 +513,6 @@ const APP = {
       npwpTokoManual: '',
       statusPkpManual: 'Non-PKP',
       noInvoice: '',
-      // Pajak dibuat manual (default BEBAS / tidak kena pajak)
       taxMode: 'BEBAS',
       taxScheme: 'BEBAS',
       manualTaxes: { ppn: 0, pph21: 0, pph22: 0, pph23: 0, pb1: 0 },
@@ -607,6 +598,7 @@ const APP = {
           ocrItems.push({
             page: pageNum,
             vx: w.bbox.x0,
+            vxCenter: (w.bbox.x0 + w.bbox.x1) / 2,
             vxEnd: w.bbox.x1,
             vy: (w.bbox.y0 + w.bbox.y1) / 2,
             text
@@ -687,54 +679,63 @@ const APP = {
   },
 
   /* ========================================================================
-     PARSER BKU ARKAS FORMAT PDF — ROW-BAND + EKSTRAKSI 3 KOLOM NOMINAL AKURAT
+     EKSTRAKSI NOMINAL TERKUNCI PADA BARIS TANGGAL & KOLOM PENGELUARAN
+     Menjamin nilai uang tidak bergeser ke atas/bawah maupun tertukar dengan Saldo
      ======================================================================== */
-  extractThreeAmountsFromBand(bandItems, pageWidth, colBounds) {
-    // Ambil semua item angka di sisi kanan tabel (mulai area Penerimaan ke kanan)
-    const rightStart = Math.min(colBounds.terimaStart - 15, pageWidth * 0.54);
-    const numCandidates = bandItems
-      .filter(it => it.vx >= rightStart && /^[0-9.,]+$/.test(it.text.trim()))
+  extractLockedRowAmounts(bandItems, anchorVy, pageWidth, colBounds) {
+    // 1. Ambil semua token angka di area 3 kolom uang sisi kanan (PENERIMAAN, PENGELUARAN, SALDO)
+    const moneyAreaStart = colBounds.divUraianTerima;
+    const rawNumItems = bandItems
+      .filter(it => {
+        const cx = it.vxCenter ?? it.vx;
+        return cx >= moneyAreaStart && /^[0-9.,oO]+$/.test(it.text.trim()) && /[0-9]/.test(it.text);
+      })
       .sort((a, b) => (Math.abs(a.vy - b.vy) <= 6 ? a.vx - b.vx : a.vy - b.vy));
 
-    // Gabungkan token pecahan angka pada baris Y yang sama (misal "150.000," dan "00")
+    // 2. Gabungkan pecahan angka pada garis Y yang sama (misal "150.000," dan "00")
     const mergedTokens = [];
-    for (const it of numCandidates) {
+    for (const it of rawNumItems) {
+      const cleanTxt = it.text.trim().replace(/[oO]/g, '0');
+      const cx = it.vxCenter ?? it.vx;
       const prev = mergedTokens[mergedTokens.length - 1];
       if (
         prev &&
         Math.abs(prev.vy - it.vy) <= 6 &&
-        (prev.text.endsWith(',') || prev.text.endsWith('.') || /^[.,]?\d{2}$/.test(it.text.trim()))
+        Math.abs(cx - prev.cx) < (pageWidth * 0.08) &&
+        (prev.text.endsWith(',') || prev.text.endsWith('.') || /^[.,]?\d{2}$/.test(cleanTxt))
       ) {
-        prev.text += it.text.trim();
+        prev.text += cleanTxt;
+        prev.cx = (prev.cx + cx) / 2;
       } else {
-        mergedTokens.push({ vx: it.vx, vy: it.vy, text: it.text.trim() });
+        mergedTokens.push({ vx: it.vx, cx, vy: it.vy, text: cleanTxt });
       }
     }
 
-    // Jika ditemukan tepat 3 angka pada baris utama (Penerimaan, Pengeluaran, Saldo), gunakan urutan langsung
-    if (mergedTokens.length >= 3) {
-      const trio = mergedTokens.slice(0, 3);
-      return {
-        penerimaan: this.parseNumber(trio[0].text),
-        pengeluaran: this.parseNumber(trio[1].text),
-        saldo: this.parseNumber(trio[2].text)
-      };
-    }
+    // 3. Kunci vertikal: pilih token angka yang paling sejajar secara vertikal (vy) dengan TANGGAL baris ini
+    // Pada BKU ARKAS, TANGGAL, PENERIMAAN, PENGELUARAN, dan SALDO berada di satu garis horizontal (middle-aligned)
+    const yTolerance = Math.max(12, pageWidth * 0.018);
+    const alignedTokens = mergedTokens.filter(t => Math.abs(t.vy - anchorVy) <= yTolerance);
+    const activeTokens = alignedTokens.length > 0 ? alignedTokens : mergedTokens;
 
-    // Fallback berbasis batas koordinat X kolom
-    let terimaStr = '', keluarStr = '', saldoStr = '';
-    for (const tok of mergedTokens) {
-      if (tok.vx < colBounds.keluarStart) terimaStr += tok.text;
-      else if (tok.vx < colBounds.saldoStart) keluarStr += tok.text;
-      else saldoStr += tok.text;
-    }
-    return {
-      penerimaan: this.parseNumber(terimaStr),
-      pengeluaran: this.parseNumber(keluarStr),
-      saldo: this.parseNumber(saldoStr)
+    // 4. Kelompokkan berdasarkan batas kolom X yang ketat (PENERIMAAN | PENGELUARAN | SALDO)
+    // Sehingga jika PENERIMAAN kosong/terlewat, SALDO tidak akan pernah geser masuk ke PENGELUARAN
+    const pickBestInXRange = (minX, maxX) => {
+      const cands = activeTokens.filter(t => t.cx >= minX && t.cx < maxX);
+      if (cands.length === 0) return 0;
+      cands.sort((a, b) => Math.abs(a.vy - anchorVy) - Math.abs(b.vy - anchorVy));
+      return this.parseNumber(cands[0].text);
     };
+
+    const penerimaan = pickBestInXRange(colBounds.divUraianTerima, colBounds.divTerimaKeluar);
+    const pengeluaran = pickBestInXRange(colBounds.divTerimaKeluar, colBounds.divKeluarSaldo);
+    const saldo = pickBestInXRange(colBounds.divKeluarSaldo, pageWidth + 50);
+
+    return { penerimaan, pengeluaran, saldo };
   },
 
+  /* ========================================================================
+     PARSER BKU ARKAS FORMAT PDF — PENGUNCIAN KOLOM & BARIS SECARA BERURUTAN
+     ======================================================================== */
   async parseBKUPdf(arrayBuffer) {
     const pdfjs = await this.ensurePdfJsLoaded();
     const pdf = await pdfjs.getDocument({ data: arrayBuffer }).promise;
@@ -752,7 +753,8 @@ const APP = {
         const text = (item.str || '').trim();
         if (!text) continue;
         const [vx, vy] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
-        allItems.push({ page: pageNum, vx, vy, text });
+        const w = (item.width || 0) * viewport.scale;
+        allItems.push({ page: pageNum, vx, vxCenter: vx + w / 2, vy, text });
       }
     }
 
@@ -785,38 +787,43 @@ const APP = {
       const tglHeader = headerCandidates.find(it => it.text.toLowerCase().includes('tanggal'));
       if (tglHeader) {
         headerY = tglHeader.vy;
-        const sameRowHeaders = headerCandidates.filter(it => Math.abs(it.vy - headerY) <= (pageWidth * 0.028));
-        const findColX = (kws) => {
-          const found = sameRowHeaders.find(it => kws.some(kw => it.text.toLowerCase().includes(kw)));
-          return found ? found.vx : null;
+        const sameRowHeaders = headerCandidates.filter(it => Math.abs(it.vy - headerY) <= (pageWidth * 0.03));
+
+        const getHeaderCenter = (kws, fallbackRatio) => {
+          const matches = sameRowHeaders.filter(it => kws.some(kw => it.text.toLowerCase().includes(kw)));
+          if (matches.length === 0) return pageWidth * fallbackRatio;
+          const sum = matches.reduce((acc, m) => acc + (m.vxCenter ?? m.vx), 0);
+          return sum / matches.length;
         };
 
-        const xKeg = findColX(['kegiatan']) ?? (pageWidth * 0.115);
-        const xRek = findColX(['rekening']) ?? (pageWidth * 0.215);
-        const xBukti = findColX(['bukti']) ?? (pageWidth * 0.325);
-        const xUraian = findColX(['uraian', 'urajan']) ?? (pageWidth * 0.415);
-        const xTerima = findColX(['penerimaan']) ?? (pageWidth * 0.655);
-        const xKeluar = findColX(['pengeluaran']) ?? (pageWidth * 0.775);
-        const xSaldo = findColX(['saldo']) ?? (pageWidth * 0.885);
+        const cTgl = getHeaderCenter(['tanggal'], 0.06);
+        const cKeg = getHeaderCenter(['kegiatan'], 0.16);
+        const cRek = getHeaderCenter(['rekening'], 0.27);
+        const cBukti = getHeaderCenter(['bukti'], 0.36);
+        const cUraian = getHeaderCenter(['uraian', 'urajan'], 0.52);
+        const cTerima = getHeaderCenter(['penerimaan'], 0.70);
+        const cKeluar = getHeaderCenter(['pengeluaran'], 0.82);
+        const cSaldo = getHeaderCenter(['saldo'], 0.93);
 
+        // Hitung garis pemisah kolom dari titik tengah antar-header
         colBounds = {
-          kegStart: xKeg - (pageWidth * 0.015),
-          rekStart: xRek - (pageWidth * 0.015),
-          buktiStart: xBukti - (pageWidth * 0.015),
-          uraianStart: xUraian - (pageWidth * 0.03),
-          terimaStart: xTerima - (pageWidth * 0.045),
-          keluarStart: xKeluar - (pageWidth * 0.045),
-          saldoStart: xSaldo - (pageWidth * 0.045)
+          divTglKeg: (cTgl + cKeg) / 2,
+          divKegRek: (cKeg + cRek) / 2,
+          divRekBukti: (cRek + cBukti) / 2,
+          divBuktiUraian: (cBukti + cUraian) / 2 - (pageWidth * 0.025),
+          divUraianTerima: cTerima - (pageWidth * 0.055),
+          divTerimaKeluar: (cTerima + cKeluar) / 2,
+          divKeluarSaldo: (cKeluar + cSaldo) / 2
         };
       } else {
         colBounds = {
-          kegStart: pageWidth * 0.11,
-          rekStart: pageWidth * 0.21,
-          buktiStart: pageWidth * 0.32,
-          uraianStart: pageWidth * 0.40,
-          terimaStart: pageWidth * 0.62,
-          keluarStart: pageWidth * 0.74,
-          saldoStart: pageWidth * 0.86
+          divTglKeg: pageWidth * 0.11,
+          divKegRek: pageWidth * 0.21,
+          divRekBukti: pageWidth * 0.32,
+          divBuktiUraian: pageWidth * 0.40,
+          divUraianTerima: pageWidth * 0.64,
+          divTerimaKeluar: pageWidth * 0.76,
+          divKeluarSaldo: pageWidth * 0.88
         };
       }
 
@@ -838,25 +845,41 @@ const APP = {
         .filter(it =>
           it.vy > (headerY + 8) &&
           it.vy < footerY &&
-          it.vx < (pageWidth * 0.22) &&
+          it.vx < (pageWidth * 0.20) &&
           datePattern.test(it.text)
         )
         .sort((a, b) => a.vy - b.vy);
 
       if (anchors.length === 0) continue;
 
+      // Penanda batas bawah baris sebelumnya agar sel tidak pernah saling tumpang tindih ke bawah
+      let prevRowBottomY = headerY + (pageWidth * 0.022);
+
       for (let i = 0; i < anchors.length; i++) {
         const currAnchor = anchors[i];
-        const prevAnchor = i > 0 ? anchors[i - 1] : null;
         const nextAnchor = i < anchors.length - 1 ? anchors[i + 1] : null;
 
-        const bandTop = prevAnchor
-          ? (prevAnchor.vy + currAnchor.vy) / 2
-          : Math.max(headerY + 12, currAnchor.vy - (pageWidth * 0.035));
+        // Batas atas baris i dimulai tepat setelah batas bawah baris i-1
+        const bandTop = Math.max(prevRowBottomY, currAnchor.vy - (pageWidth * 0.045));
 
-        const bandBottom = nextAnchor
-          ? (currAnchor.vy + nextAnchor.vy) / 2
-          : footerY;
+        // Estimasi batas bawah baris i:
+        // Karena TANGGAL (currAnchor.vy) berada di tengah sel dan URAIAN rata atas (mulai di atas currAnchor.vy),
+        // maka bagian bawah sel berada simetris di bawah currAnchor.vy
+        const uraianAboveItems = pItems.filter(it =>
+          it.vy >= bandTop &&
+          it.vy <= currAnchor.vy &&
+          (it.vxCenter ?? it.vx) >= colBounds.divBuktiUraian &&
+          (it.vxCenter ?? it.vx) < colBounds.divUraianTerima
+        );
+        const topOfCell = uraianAboveItems.length > 0
+          ? Math.min(...uraianAboveItems.map(it => it.vy))
+          : currAnchor.vy - 8;
+
+        const symmetricBottom = currAnchor.vy + Math.max(10, (currAnchor.vy - topOfCell) + 6);
+        const maxAllowedBottom = nextAnchor ? (nextAnchor.vy - 6) : footerY;
+        const bandBottom = Math.min(symmetricBottom, maxAllowedBottom, footerY);
+
+        prevRowBottomY = bandBottom;
 
         const bandItems = pItems
           .filter(it => it.vy >= bandTop && it.vy < bandBottom)
@@ -876,33 +899,32 @@ const APP = {
             continue;
           }
 
-          if (it.vx < colBounds.kegStart) {
+          const cx = it.vxCenter ?? it.vx;
+          if (cx < colBounds.divTglKeg) {
             continue;
-          } else if (it.vx < colBounds.rekStart) {
+          } else if (cx < colBounds.divKegRek) {
             cols.keg += it.text;
-          } else if (it.vx < colBounds.buktiStart) {
+          } else if (cx < colBounds.divRekBukti) {
             cols.rek += it.text;
-          } else if (it.vx < colBounds.uraianStart) {
+          } else if (cx < colBounds.divBuktiUraian) {
             cols.bukti += it.text;
-          } else if (it.vx < colBounds.terimaStart) {
+          } else if (cx < colBounds.divUraianTerima) {
             cols.uraian += ' ' + it.text;
           }
         }
 
-        // Rapikan kode kegiatan & kode rekening jika ada karakter terbawa
         let cleanKeg = cols.keg.replace(/\s+/g, '').trim() || '-';
         let cleanRek = cols.rek.replace(/\s+/g, '').trim() || '-';
         let cleanBukti = cols.bukti.replace(/\s+/g, '').trim() || '-';
         let cleanUraian = cols.uraian.replace(/\s+/g, ' ').trim();
 
-        // Jika kode kegiatan terbaca di awal uraian (misal "06.07.01. Belanja..."), pindahkan ke kolom kegiatan
         const kegInUraian = cleanUraian.match(/^(\d{2}\.\d{2}\.\d{2}\.?)\s+(.+)$/);
         if (kegInUraian && (cleanKeg === '-' || cleanKeg.length < 6)) {
           cleanKeg = kegInUraian[1];
           cleanUraian = kegInUraian[2].trim();
         }
 
-        const amounts = this.extractThreeAmountsFromBand(bandItems, pageWidth, colBounds);
+        const amounts = this.extractLockedRowAmounts(bandItems, currAnchor.vy, pageWidth, colBounds);
 
         if (cleanUraian && (amounts.penerimaan > 0 || amounts.pengeluaran > 0)) {
           txRows.push({
@@ -1035,7 +1057,7 @@ const APP = {
         this.refreshAllViews();
 
         const belanjaCount = parsed.filter(t => t.pengeluaran > 0 && !t.isTaxRow && !t.isMutation).length;
-        alert(`Berhasil mengimpor ${parsed.length} baris BKU (${belanjaCount} transaksi belanja wajib SPJ) untuk Tahun Anggaran ${detectedYear}!`);
+        alert(`Berhasil mengimpor ${parsed.length} baris BKU (${belanjaCount} transaksi pengeluaran wajib SPJ) untuk Tahun Anggaran ${detectedYear}!`);
       } catch (err) {
         this.showUploadStatus(null);
         console.error(err);
@@ -1103,7 +1125,7 @@ const APP = {
   },
 
   /* ========================================================================
-     RENDER DASHBOARD & TABEL BKU
+     RENDER DASHBOARD & TABEL BKU (FOKUS PADA PENGELUARAN)
      ======================================================================== */
   updateDashboardStats() {
     const txs = this.getActiveYearData().transactions;
@@ -1115,7 +1137,7 @@ const APP = {
     document.getElementById('stat-penerimaan').textContent = TAX_UTILS.formatRupiah(totalTerima);
     document.getElementById('stat-pengeluaran').textContent = TAX_UTILS.formatRupiah(totalKeluar);
     document.getElementById('stat-saldo').textContent = TAX_UTILS.formatRupiah(lastSaldo);
-    document.getElementById('stat-jumlah-tx').textContent = `${belanjaCount} Transaksi`;
+    document.getElementById('stat-jumlah-tx').textContent = `${belanjaCount} Pengeluaran`;
   },
 
   renderBKUTable() {
@@ -1154,13 +1176,19 @@ const APP = {
       const namaToko = (tx.namaTokoManual || '').trim();
       const warnings = isBelanja ? this.validateCompliance(tx) : [];
       const complianceHtml = !isBelanja
-        ? `<span class="text-slate-400 text-[11px]">${tx.isMutation ? 'Mutasi Kas/Bank' : tx.isTaxRow ? 'Pungut/Setor Pajak' : 'Penerimaan'}</span>`
+        ? `<span class="text-slate-400 text-[11px]">${tx.isMutation ? 'Mutasi Kas/Bank' : tx.isTaxRow ? 'Pungut/Setor Pajak' : 'Penerimaan Dana'}</span>`
         : warnings.length === 0
           ? `<span class="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-[10px] font-semibold">✓ Siap Cetak</span>`
           : warnings.map(w => `<div class="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[10px] mb-1">⚠ ${w}</div>`).join('');
 
+      const nominalCell = tx.pengeluaran > 0
+        ? `<div class="text-[10px] uppercase tracking-wider text-slate-400">Pengeluaran</div>
+           <div class="font-bold text-slate-900">${TAX_UTILS.formatRupiah(tx.pengeluaran)}</div>`
+        : `<div class="text-[10px] uppercase tracking-wider text-emerald-600">Penerimaan</div>
+           <div class="font-semibold text-emerald-700">+ ${TAX_UTILS.formatRupiah(tx.penerimaan)}</div>`;
+
       return `
-        <tr class="hover:bg-slate-50">
+        <tr class="hover:bg-slate-50 align-top">
           <td class="p-3 whitespace-nowrap">
             <div class="font-semibold text-slate-800">${TAX_UTILS.formatTanggalIndo(tx.tanggal)}</div>
             <div class="text-[11px] text-slate-500 font-mono">${tx.noBukti}</div>
@@ -1170,15 +1198,13 @@ const APP = {
             <div class="text-slate-800 font-medium mt-0.5">${tx.uraian}</div>
             ${namaToko ? `<div class="text-[11px] text-slate-500 mt-0.5">Toko: <strong>${namaToko}</strong></div>` : ''}
           </td>
-          <td class="p-3 text-right whitespace-nowrap font-bold ${tx.penerimaan > 0 ? 'text-emerald-700' : 'text-slate-800'}">
-            ${tx.penerimaan > 0 ? '+ ' + TAX_UTILS.formatRupiah(tx.penerimaan) : TAX_UTILS.formatRupiah(tx.pengeluaran)}
-          </td>
+          <td class="p-3 text-right whitespace-nowrap">${nominalCell}</td>
           <td class="p-3 max-w-xs">${badges || '-'}</td>
           <td class="p-3 max-w-xs">${complianceHtml}</td>
           <td class="p-3 text-center whitespace-nowrap">
             ${isBelanja ? `
               <div class="flex items-center justify-center gap-1.5">
-                <button onclick="APP.openTxModal('${tx.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded font-semibold text-[11px]" title="Edit Toko, Pajak, Item, Foto">Edit</button>
+                <button onclick="APP.openTxModal('${tx.id}')" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-2.5 py-1.5 rounded font-semibold text-[11px]" title="Edit Pengeluaran, Toko, Pajak, Foto">Edit</button>
                 <button onclick="APP.jumpToSPJ('${tx.id}')" class="bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1.5 rounded font-semibold text-[11px]">Cetak SPJ</button>
               </div>
             ` : '-'}
@@ -1201,7 +1227,7 @@ const APP = {
     ).join('');
 
     if (txs.length === 0) {
-      sel.innerHTML = `<option value="">-- Belum ada transaksi belanja --</option>`;
+      sel.innerHTML = `<option value="">-- Belum ada transaksi pengeluaran --</option>`;
     } else if (prevVal && txs.some(t => t.id === prevVal)) {
       sel.value = prevVal;
     }
@@ -1219,7 +1245,6 @@ const APP = {
     const profile = this.state.profile;
     const rules = this.state.rules;
 
-    // Prioritaskan Nama Toko Manual; jika kosong, cek vendorId dari master
     let vendor = null;
     if ((tx.namaTokoManual || '').trim() !== '') {
       vendor = {
@@ -1305,7 +1330,7 @@ const APP = {
     const txIdx = belanjaTxs.findIndex(t => t.id === txId);
 
     if (txIdx === -1) {
-      canvas.innerHTML = `<div class="bg-white p-12 rounded shadow text-center text-slate-400">Pilih transaksi belanja pada menu di atas untuk melihat pratinjau dokumen SPJ.</div>`;
+      canvas.innerHTML = `<div class="bg-white p-12 rounded shadow text-center text-slate-400">Pilih transaksi pengeluaran pada menu di atas untuk melihat pratinjau dokumen SPJ.</div>`;
       return;
     }
 
@@ -1385,7 +1410,7 @@ const APP = {
   },
 
   /* ========================================================================
-     MODAL LENGKAPI RINCIAN TRANSAKSI (BKU, TOKO MANUAL, PAJAK MANUAL, DLL)
+     MODAL LENGKAPI RINCIAN TRANSAKSI (PENGELUARAN, TOKO MANUAL, PAJAK MANUAL)
      ======================================================================== */
   openCurrentTxModal() {
     const txId = document.getElementById('spjTransactionSelect').value;
@@ -1398,9 +1423,8 @@ const APP = {
     if (!tx) return;
     this.currentEditingTxId = txId;
 
-    document.getElementById('modalTxSubtitle').textContent = `${tx.noBukti} • ${TAX_UTILS.formatTanggalIndo(tx.tanggal)} • ${TAX_UTILS.formatRupiah(tx.pengeluaran)}`;
+    document.getElementById('modalTxSubtitle').textContent = `${tx.noBukti} • ${TAX_UTILS.formatTanggalIndo(tx.tanggal)} • Pengeluaran: ${TAX_UTILS.formatRupiah(tx.pengeluaran)}`;
 
-    // Isi Data BKU (Nilai uang & kegiatan)
     if (document.getElementById('modalBkuTanggal')) {
       document.getElementById('modalBkuTanggal').value = tx.tanggal || '';
       document.getElementById('modalBkuNoBukti').value = tx.noBukti || '';
@@ -1434,7 +1458,6 @@ const APP = {
       this.state.vendors.map(v => `<option value="${v.id}">${v.nama} (${v.statusPKP})</option>`).join('');
     vSel.value = tx.vendorId || '';
 
-    // Isi Nama Toko Manual
     if (document.getElementById('modalStoreNama')) {
       document.getElementById('modalStoreNama').value = tx.namaTokoManual || '';
       document.getElementById('modalStorePimpinan').value = tx.pimpinanTokoManual || '';
@@ -1449,7 +1472,6 @@ const APP = {
     document.getElementById('modalBilling').value = tx.kodeBilling || '';
     document.getElementById('modalNTPN').value = tx.ntpn || '';
 
-    // Isi Pajak Manual
     if (document.getElementById('modalTaxMode')) {
       const mode = tx.taxMode || (tx.taxScheme && tx.taxScheme !== 'BEBAS' ? 'AUTO' : 'BEBAS');
       document.getElementById('modalTaxMode').value = mode;
@@ -1581,7 +1603,6 @@ const APP = {
     const tx = this.getActiveYearData().transactions.find(t => t.id === this.currentEditingTxId);
     if (!tx) return;
 
-    // Simpan hasil koreksi data BKU (nilai uang & kegiatan)
     if (document.getElementById('modalBkuTanggal')) {
       const oldPengeluaran = tx.pengeluaran;
       tx.tanggal = document.getElementById('modalBkuTanggal').value || tx.tanggal;
@@ -1591,7 +1612,6 @@ const APP = {
       tx.uraian = document.getElementById('modalBkuUraian').value.trim() || tx.uraian;
       tx.pengeluaran = Number(document.getElementById('modalBkuPengeluaran').value) || 0;
 
-      // Jika hanya ada 1 item bawaan dan nilainya sama dengan pengeluaran lama, ikut sesuaikan harganya
       if (tx.items && tx.items.length === 1 && tx.items[0].harga === oldPengeluaran) {
         tx.items[0].harga = tx.pengeluaran;
         tx.items[0].nama = tx.uraian;
@@ -1601,7 +1621,6 @@ const APP = {
     tx.activeDocs = Array.from(document.querySelectorAll('input[name="modalDocChk"]:checked')).map(c => c.value);
     tx.vendorId = document.getElementById('modalVendorSelect').value;
 
-    // Simpan Nama Toko Manual
     if (document.getElementById('modalStoreNama')) {
       tx.namaTokoManual = document.getElementById('modalStoreNama').value.trim();
       tx.pimpinanTokoManual = document.getElementById('modalStorePimpinan').value.trim();
@@ -1616,7 +1635,6 @@ const APP = {
     tx.kodeBilling = document.getElementById('modalBilling').value;
     tx.ntpn = document.getElementById('modalNTPN').value;
 
-    // Simpan Pajak Manual
     if (document.getElementById('modalTaxMode')) {
       tx.taxMode = document.getElementById('modalTaxMode').value;
       tx.manualTaxes = {
@@ -1626,7 +1644,6 @@ const APP = {
         pph23: Number(document.getElementById('modalManualPPh23').value) || 0,
         pb1: Number(document.getElementById('modalManualPB1').value) || 0
       };
-      // Otomatis centang/hapus dokumen 10 (Bukti Pajak) sesuai status kena pajak
       const hasTax = tx.taxMode === 'MANUAL'
         ? Object.values(tx.manualTaxes).some(v => v > 0)
         : (tx.taxMode === 'AUTO' && tx.taxScheme !== 'BEBAS');
@@ -1698,7 +1715,7 @@ const APP = {
     const txs = this.getActiveYearData().transactions.filter(t => t.pengeluaran > 0 && !t.isTaxRow && !t.isMutation);
 
     if (txs.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-slate-400">Belum ada transaksi belanja untuk direkapitulasi pajaknya.</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-slate-400">Belum ada transaksi pengeluaran untuk direkapitulasi pajaknya.</td></tr>`;
       return;
     }
 
