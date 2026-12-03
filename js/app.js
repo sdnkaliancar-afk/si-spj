@@ -169,6 +169,7 @@ const APP = {
     const rek = (tx.kodeRekening || '').toLowerCase();
     const bukti = (tx.noBukti || '').toUpperCase();
 
+    // 1. Mutasi Kas/Bank (Saldo Awal, Tarik Tunai, Pergeseran Uang, Bunga Bank)
     const isMutation =
       uraian.includes('tarik tunai') ||
       uraian.includes('setor tunai') ||
@@ -182,21 +183,27 @@ const APP = {
       return { category: 'MUTASI', docs: [], taxScheme: 'BEBAS', isTaxRow: false, isMutation: true };
     }
 
-    if ((tx.penerimaan > 0 && tx.pengeluaran === 0) || bukti.startsWith('BBU')) {
+    // 2. Penerimaan Dana BOSP (BBU)
+    if ((tx.penerimaan > 0 && tx.pengeluaran === 0 && !uraian.includes('pph') && !uraian.includes('ppn')) || bukti.startsWith('BBU')) {
       return { category: 'PENERIMAAN', docs: [], taxScheme: 'BEBAS', isTaxRow: false, isMutation: false };
     }
 
+    // 3. Baris Pungut / Terima / Setor Pajak di BKU ARKAS
     const isTaxRow =
       uraian.includes('pungut pajak') ||
       uraian.includes('setor pajak') ||
+      uraian.includes('terima pph') ||
+      uraian.includes('setor pph') ||
+      uraian.includes('terima ppn') ||
+      uraian.includes('setor ppn') ||
       uraian.includes('pph pasal') ||
-      uraian.includes('ppn ') ||
       rek.startsWith('2.1.01');
 
     if (isTaxRow) {
       return { category: 'PAJAK_BKU', docs: ['10'], taxScheme: 'BEBAS', isTaxRow: true, isMutation: false };
     }
 
+    // 4. Langganan Daya & Jasa (Listrik, Air, Internet/Telepon)
     if (
       uraian.includes('listrik') ||
       uraian.includes('tagihan air') ||
@@ -210,26 +217,32 @@ const APP = {
       return { category: 'DAYA_JASA', docs: ['1', '2', '5'], taxScheme: 'BEBAS', isTaxRow: false, isMutation: false };
     }
 
+    // 5. Perjalanan Dinas / SPPD
     if (rek.includes('5.1.02.04') || uraian.includes('sppd') || uraian.includes('perjalanan dinas') || uraian.includes('transport rapat')) {
       return { category: 'SPPD', docs: ['1', '2', '7'], taxScheme: 'BEBAS', isTaxRow: false, isMutation: false };
     }
 
-    if (rek.includes('5.1.02.02.01.0003') || uraian.includes('honor') || uraian.includes('narasumber') || uraian.includes('pelatih') || uraian.includes('ekstrakurikuler')) {
+    // 6. Honorarium Narasumber / Pelatih
+    if (rek.includes('5.1.02.02.01.0003') || rek.includes('5.1.02.02.01.0029') || uraian.includes('honor') || uraian.includes('narasumber') || uraian.includes('pelatih') || uraian.includes('ekstrakurikuler')) {
       return { category: 'HONOR', docs: ['1', '2', '6', '8', '10'], taxScheme: 'HONOR_NON_ASN_NPWP', isTaxRow: false, isMutation: false };
     }
 
+    // 7. Upah Jasa / Tukang Harian
     if (uraian.includes('upah') || uraian.includes('tukang') || uraian.includes('kebersihan') || uraian.includes('pengecatan') || uraian.includes('perbaikan ringan')) {
       return { category: 'UPAH_JASA', docs: ['1', '2', '3', '4', '8', '9', '10'], taxScheme: 'HONOR_NON_ASN_NON_NPWP', isTaxRow: false, isMutation: false };
     }
 
+    // 8. Belanja Makanan dan Minuman
     if (rek.includes('5.1.02.01.01.0052') || rek.includes('5.1.02.01.01.0055') || uraian.includes('makan') || uraian.includes('minum') || uraian.includes('snack') || uraian.includes('konsumsi')) {
       return { category: 'MAKAN_MINUM', docs: ['1', '2', '3', '4', '5', '8', '10'], taxScheme: 'MAKAN_MINUM', isTaxRow: false, isMutation: false };
     }
 
-    if (rek.startsWith('5.2') || uraian.includes('laptop') || uraian.includes('printer') || uraian.includes('buku') || uraian.includes('lemari') || uraian.includes('meja')) {
+    // 9. Belanja Modal (Peralatan, Mesin, Laptop, Buku, Aset)
+    if (rek.startsWith('5.2') || uraian.includes('laptop') || uraian.includes('personal computer') || uraian.includes('printer') || uraian.includes('buku') || uraian.includes('lemari') || uraian.includes('meja')) {
       return { category: 'MODAL', docs: ['1', '2', '3', '4', '5', '8', '10'], taxScheme: 'BARANG_SIPLAH', isTaxRow: false, isMutation: false };
     }
 
+    // 10. Default Belanja Barang / ATK / Operasional
     return {
       category: 'BARANG',
       docs: ['1', '2', '3', '4', '5', '10'],
@@ -262,7 +275,7 @@ const APP = {
   },
 
   /* ========================================================================
-     NORMALISASI TANGGAL & ANGKA KHUSUS FORMAT ARKAS (300,000 / 21.432,250)
+     NORMALISASI TANGGAL & ANGKA KHUSUS FORMAT ARKAS
      ======================================================================== */
   normalizeDate(raw) {
     if (!raw) return `${this.state.activeYear}-01-15`;
@@ -416,11 +429,111 @@ const APP = {
   },
 
   /* ========================================================================
-     PARSER BKU ARKAS FORMAT PDF (NORMALISASI VIEWPORT + DETEKSI BARIS TANGGAL)
+     PARSER FALLBACK BERBASIS BARIS TEKS (JIKA KOORDINAT KOLOM BERGESER)
+     ======================================================================== */
+  parseBKUTextLinesFallback(allVisualLines) {
+    const rawLines = allVisualLines.map(l => l.items.map(it => it.text).join(' ').replace(/\s+/g, ' ').trim());
+    const dateStartRegex = /^(\d{2}[-\/]\d{2}[-\/]\d{4})\b\s*(.*)$/;
+    const txRows = [];
+    let current = null;
+
+    for (const line of rawLines) {
+      const low = line.toLowerCase();
+      if (
+        /^1\s+2\s+3\s+4\s+5\s+6\s+7\s+8$/.test(line) ||
+        low.includes('buku kas umum') ||
+        (low.includes('tanggal') && (low.includes('urajan') || low.includes('uraian'))) ||
+        low.startsWith('kode kegiatan') ||
+        low.startsWith('jumlah') ||
+        low.startsWith('pada hari ini') ||
+        low.startsWith('saldo buku kas') ||
+        low.startsWith('terdiri dari') ||
+        low.startsWith('saldo bank') ||
+        low.startsWith('saldo kas tunai') ||
+        low.includes('menyetujui') ||
+        low.includes('kepala sekolah') ||
+        low.includes('bendahara') ||
+        /^[nν][iι]p\./i.test(line) ||
+        low.startsWith('halaman ') ||
+        low.includes('-npsn:')
+      ) {
+        if (low.startsWith('jumlah') || low.startsWith('pada hari ini')) {
+          if (current) { txRows.push(current); current = null; }
+        }
+        continue;
+      }
+
+      const m = line.match(dateStartRegex);
+      if (m) {
+        if (current) txRows.push(current);
+
+        const tglStr = m[1];
+        let rest = m[2].trim();
+
+        // Ekstrak 3 angka terakhir di ujung baris: PENERIMAAN PENGELUARAN SALDO
+        const numsMatch = rest.match(/([0-9.,]+)\s+([0-9.,]+)\s+([0-9.,]+)\s*$/);
+        let pTerima = 0, pKeluar = 0, pSaldo = 0;
+        if (numsMatch) {
+          pTerima = this.parseNumber(numsMatch[1]);
+          pKeluar = this.parseNumber(numsMatch[2]);
+          pSaldo = this.parseNumber(numsMatch[3]);
+          rest = rest.slice(0, numsMatch.index).trim();
+        }
+
+        // Ekstrak Kode Kegiatan (misal 06.07.05.), Kode Rekening (misal 5.1.02.02.01.00), No Bukti (BPU05/BBU01)
+        let kodeKegiatan = '-', kodeRekening = '-', noBukti = '-';
+        const kegMatch = rest.match(/^(\d{2}\.\d{2}\.\d{2}\.?)\s*(.*)$/);
+        if (kegMatch) {
+          kodeKegiatan = kegMatch[1];
+          rest = kegMatch[2].trim();
+        }
+
+        const rekMatch = rest.match(/^(\d(?:\.\d{1,2}){3,6})\s*(.*)$/);
+        if (rekMatch) {
+          kodeRekening = rekMatch[1];
+          rest = rekMatch[2].trim();
+        }
+
+        const buktiMatch = rest.match(/^([A-Z]{2,4}\d{1,5})\b\s*(.*)$/);
+        if (buktiMatch) {
+          noBukti = buktiMatch[1];
+          rest = buktiMatch[2].trim();
+        }
+
+        current = {
+          tanggal: this.normalizeDate(tglStr),
+          kodeKegiatan,
+          kodeRekening,
+          noBukti,
+          uraian: rest,
+          penerimaan: pTerima,
+          pengeluaran: pKeluar,
+          saldo: pSaldo
+        };
+      } else if (current) {
+        // Jika baris lanjutan hanya berisi 2 digit sambungan kode rekening (contoh: "63" atau "02" atau "29")
+        if (/^\d{2}$/.test(line) && current.kodeRekening !== '-') {
+          current.kodeRekening += line;
+        } else {
+          current.uraian += ' ' + line;
+        }
+      }
+    }
+
+    if (current) txRows.push(current);
+    return txRows;
+  },
+
+  /* ========================================================================
+     PARSER BKU ARKAS FORMAT PDF (KOORDINAT VIEWPORT + FALLBACK TEKS)
      ======================================================================== */
   async parseBKUPdf(arrayBuffer) {
     if (!window.pdfjsLib) {
       throw new Error('Pustaka PDF.js belum termuat. Periksa koneksi internet Anda.');
+    }
+
+    if (!pdfjsLib.GlobalWorkerOptions.workerSrc) {
+      pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
     }
 
     const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
@@ -429,7 +542,6 @@ const APP = {
 
     for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
       const page = await pdf.getPage(pageNum);
-      // Gunakan viewport scale 1 agar orientasi halaman terotasi otomatis dinormalisasi ke koordinat layar standar (vx, vy)
       const viewport = page.getViewport({ scale: 1.0 });
       pageWidth = viewport.width;
       const textContent = await page.getTextContent();
@@ -441,8 +553,7 @@ const APP = {
 
         const [vx, vy] = viewport.convertToViewportPoint(item.transform[4], item.transform[5]);
 
-        // Kelompokkan teks pada baris visual yang sama (toleransi 4pt)
-        let line = linesMap.find(l => Math.abs(l.vy - vy) <= 4.0);
+        let line = linesMap.find(l => Math.abs(l.vy - vy) <= 4.5);
         if (!line) {
           line = { page: pageNum, vy, items: [] };
           linesMap.push(line);
@@ -450,7 +561,6 @@ const APP = {
         line.items.push({ x: vx, y: vy, text });
       }
 
-      // Di koordinat viewport, vy kecil = atas halaman, vy besar = bawah halaman
       linesMap.sort((a, b) => a.vy - b.vy);
       linesMap.forEach(l => l.items.sort((a, b) => a.x - b.x));
       allVisualLines.push(...linesMap);
@@ -468,7 +578,6 @@ const APP = {
           const found = line.items.find(i => kws.some(kw => i.text.toLowerCase().includes(kw)));
           return found ? found.x : null;
         };
-        const xTgl = findX(['tanggal']) ?? (pageWidth * 0.04);
         const xKeg = findX(['kegiatan']) ?? (pageWidth * 0.12);
         const xRek = findX(['rekening']) ?? (pageWidth * 0.21);
         const xBukti = findX(['bukti']) ?? (pageWidth * 0.32);
@@ -478,7 +587,6 @@ const APP = {
         const xSaldo = findX(['saldo']) ?? (pageWidth * 0.88);
 
         colBounds = {
-          tglMax: xKeg - 6,
           kegStart: xKeg - 6,
           rekStart: xRek - 6,
           buktiStart: xBukti - 6,
@@ -491,10 +599,8 @@ const APP = {
       }
     }
 
-    // Fallback berbasis rasio lebar halaman (berlaku untuk A4 maupun F4 Landscape)
     if (!colBounds) {
       colBounds = {
-        tglMax: pageWidth * 0.115,
         kegStart: pageWidth * 0.115,
         rekStart: pageWidth * 0.205,
         buktiStart: pageWidth * 0.315,
@@ -505,15 +611,15 @@ const APP = {
       };
     }
 
-    const dateRegex = /^(\d{2}[-\/]\d{2}[-\/]\d{4})$/;
-    const txRows = [];
+    // Tidak memakai '$' agar tetap terbaca meski tanggal & kolom berikutnya menyatu dalam 1 token
+    const dateStartRegex = /^(\d{2}[-\/]\d{2}[-\/]\d{4})\b\s*(.*)$/;
+    let txRows = [];
     let currentTx = null;
 
     for (const line of allVisualLines) {
       const fullText = line.items.map(i => i.text).join(' ').replace(/\s+/g, ' ').trim();
       const lowerText = fullText.toLowerCase();
 
-      // Abaikan header, baris nomor kolom "1 2 3 4 5 6 7 8", footer halaman, dan penutup BKU
       if (
         /^1\s+2\s+3\s+4\s+5\s+6\s+7\s+8$/.test(fullText) ||
         lowerText.includes('buku kas umum') ||
@@ -523,7 +629,7 @@ const APP = {
         lowerText.startsWith('pada hari ini') ||
         lowerText.startsWith('saldo buku kas') ||
         lowerText.startsWith('terdiri dari') ||
-        lowerText.startsWith('saldo bank :') ||
+        lowerText.startsWith('saldo bank') ||
         lowerText.startsWith('saldo kas tunai') ||
         lowerText.includes('menyetujui') ||
         lowerText.includes('kepala sekolah') ||
@@ -541,13 +647,16 @@ const APP = {
         continue;
       }
 
-      // Cari token tanggal DD-MM-YYYY di sisi kiri baris (x < 22% lebar halaman)
-      const dateItem = line.items.find(it => it.x < (pageWidth * 0.22) && dateRegex.test(it.text.trim()));
+      const dateItem = line.items.find(it => it.x < (pageWidth * 0.25) && dateStartRegex.test(it.text.trim()));
 
       if (dateItem) {
         if (currentTx) txRows.push(currentTx);
 
-        const cols = { keg: '', rek: '', bukti: '', uraian: '', terima: '', keluar: '', saldo: '' };
+        const dm = dateItem.text.trim().match(dateStartRegex);
+        const extractedDate = dm[1];
+        const trailingInDateItem = dm[2] ? dm[2].trim() : '';
+
+        const cols = { keg: trailingInDateItem, rek: '', bukti: '', uraian: '', terima: '', keluar: '', saldo: '' };
         for (const it of line.items) {
           if (it === dateItem) continue;
           if (it.x < colBounds.rekStart) cols.keg += it.text;
@@ -563,10 +672,9 @@ const APP = {
         let pKeluar = this.parseNumber(cols.keluar);
         let pSaldo = this.parseNumber(cols.saldo);
 
-        // Fallback cerdas: jika 3 angka kanan berada pada item dengan x >= 55% lebar halaman
         if (pTerima === 0 && pKeluar === 0 && pSaldo === 0) {
           const rightNums = line.items
-            .filter(it => it !== dateItem && it.x > (pageWidth * 0.55) && /^[0-9.,]+$/.test(it.text.trim()))
+            .filter(it => it !== dateItem && it.x > (pageWidth * 0.50) && /^[0-9.,]+$/.test(it.text.trim()))
             .map(it => this.parseNumber(it.text));
           if (rightNums.length >= 3) {
             pTerima = rightNums[rightNums.length - 3];
@@ -576,7 +684,7 @@ const APP = {
         }
 
         currentTx = {
-          tanggal: this.normalizeDate(dateItem.text.trim()),
+          tanggal: this.normalizeDate(extractedDate),
           kodeKegiatan: cols.keg.trim() || '-',
           kodeRekening: cols.rek.trim() || '-',
           noBukti: cols.bukti.trim() || '-',
@@ -586,7 +694,6 @@ const APP = {
           saldo: pSaldo
         };
       } else if (currentTx) {
-        // Gabungkan baris lanjutan (seperti angka "61" di bawah "5.1.02.02.01.00" atau lanjutan teks uraian)
         for (const it of line.items) {
           if (it.x >= colBounds.kegStart && it.x < colBounds.rekStart) {
             currentTx.kodeKegiatan = (currentTx.kodeKegiatan === '-' ? '' : currentTx.kodeKegiatan) + it.text;
@@ -609,12 +716,18 @@ const APP = {
 
     if (currentTx) txRows.push(currentTx);
 
-    return txRows
-      .filter(r => r.uraian && (r.penerimaan > 0 || r.pengeluaran > 0))
-      .map((r, idx) => this.buildTransactionObject({
-        ...r,
-        uraian: r.uraian.replace(/\s+/g, ' ').trim()
-      }, idx));
+    let validRows = txRows.filter(r => r.uraian && (r.penerimaan > 0 || r.pengeluaran > 0));
+
+    // Jika parser koordinat menghasilkan 0 baris, otomatis jalankan parser teks ARKAS
+    if (validRows.length === 0) {
+      const fallbackRows = this.parseBKUTextLinesFallback(allVisualLines);
+      validRows = fallbackRows.filter(r => r.uraian && (r.penerimaan > 0 || r.pengeluaran > 0));
+    }
+
+    return validRows.map((r, idx) => this.buildTransactionObject({
+      ...r,
+      uraian: r.uraian.replace(/\s+/g, ' ').trim()
+    }, idx));
   },
 
   /* ========================================================================
@@ -688,7 +801,7 @@ const APP = {
         if (!parsed || parsed.length === 0) {
           alert(
             'Tidak ditemukan baris transaksi BKU yang valid pada file tersebut.\n\n' +
-            'Catatan: Jika file PDF Anda merupakan hasil scan gambar (bukan PDF asli unduhan ARKAS), silakan unduh ulang PDF langsung dari menu Penatausahaan > Cetak > BKU di aplikasi ARKAS.'
+            'Pastikan file PDF bukan hasil scan kamera/gambar dan diunduh langsung dari menu Penatausahaan > Cetak > BKU pada aplikasi ARKAS.'
           );
           return;
         }
@@ -754,30 +867,6 @@ const APP = {
         saldo: 22090000
       },
       {
-        id: `sample_${yr}_mut1`,
-        tanggal: `${yr}-01-23`,
-        tanggalPesan: `${yr}-01-23`,
-        kodeKegiatan: '-',
-        kodeRekening: '-',
-        noBukti: '-',
-        uraian: 'Tarik Tunai',
-        penerimaan: 0,
-        pengeluaran: 792750,
-        saldo: 21297250
-      },
-      {
-        id: `sample_${yr}_mut2`,
-        tanggal: `${yr}-01-23`,
-        tanggalPesan: `${yr}-01-23`,
-        kodeKegiatan: '-',
-        kodeRekening: '-',
-        noBukti: '-',
-        uraian: 'Pergeseran Uang di Bank',
-        penerimaan: 792750,
-        pengeluaran: 0,
-        saldo: 22090000
-      },
-      {
         id: `sample_${yr}_2`,
         tanggal: `${yr}-01-23`,
         tanggalPesan: `${yr}-01-23`,
@@ -794,48 +883,31 @@ const APP = {
       },
       {
         id: `sample_${yr}_3`,
-        tanggal: `${yr}-01-23`,
-        tanggalPesan: `${yr}-01-23`,
-        kodeKegiatan: '06.07.03.',
-        kodeRekening: '5.1.02.02.01.0060',
-        noBukti: 'BPU02',
-        uraian: 'Belanja Jasa Air-Belanja Tagihan Air',
+        tanggal: `${yr}-02-25`,
+        tanggalPesan: `${yr}-02-20`,
+        kodeKegiatan: '05.09.02.',
+        kodeRekening: '5.2.02.10.01.0002',
+        noBukti: 'BPU12',
+        uraian: 'Personal Computer-Laptop',
         penerimaan: 0,
-        pengeluaran: 207750,
-        saldo: 21732250,
-        vendorId: 'v1',
-        noInvoice: `PDAM/${yr}/01`,
-        items: [{ nama: 'Pembayaran Tagihan Air PDAM Bulan Januari', vol: 1, satuan: 'Bulan', harga: 207750 }]
+        pengeluaran: 8500000,
+        saldo: 11952350,
+        vendorId: 'v4',
+        noInvoice: `SIPLAH/${yr}/012`,
+        items: [{ nama: 'Laptop Operasional Sekolah', vol: 1, satuan: 'Unit', harga: 8500000 }]
       },
       {
         id: `sample_${yr}_4`,
-        tanggal: `${yr}-01-23`,
-        tanggalPesan: `${yr}-01-23`,
-        kodeKegiatan: '06.07.05.',
-        kodeRekening: '5.1.02.02.01.0063',
-        noBukti: 'BPU03',
-        uraian: 'Belanja Jasa kawat/faksimili/internet-Belanja Kawat/Faksimili/Internet/TV Berlangganan',
+        tanggal: `${yr}-02-28`,
+        tanggalPesan: `${yr}-02-28`,
+        kodeKegiatan: '03.03.07.',
+        kodeRekening: '5.1.02.02.01.0029',
+        noBukti: 'BPU09',
+        uraian: 'Honorarium Tenaga Ahli/Narasumber atau Pembahas, Moderator, Pembawa Acara, dan Panitia-Mengajar teori/praktek - WI/ Pengajar / Tutor',
         penerimaan: 0,
-        pengeluaran: 300000,
-        saldo: 21432250,
-        vendorId: 'v1',
-        noInvoice: `NET/${yr}/01`,
-        items: [{ nama: 'Langganan Internet Sekolah Bulan Januari', vol: 1, satuan: 'Bulan', harga: 300000 }]
-      },
-      {
-        id: `sample_${yr}_5`,
-        tanggal: `${yr}-01-23`,
-        tanggalPesan: `${yr}-01-22`,
-        kodeKegiatan: '04.06.02.',
-        kodeRekening: '5.1.02.01.01.0055',
-        noBukti: 'BPU04',
-        uraian: 'Belanja Makanan dan Minuman pada Fasilitas Pelayanan Urusan Pendidikan',
-        penerimaan: 0,
-        pengeluaran: 135000,
-        saldo: 21297250,
-        vendorId: 'v3',
-        noInvoice: `INV/${yr}/004`,
-        items: [{ nama: 'Konsumsi Rapat Dewan Guru', vol: 9, satuan: 'Box', harga: 15000 }]
+        pengeluaran: 450000,
+        saldo: 11502350,
+        recipients: [{ nama: 'Ahmad Fauzi, M.Pd.', jabatan: 'Narasumber', vol: 1, satuan: 'Kegiatan', tarif: 450000, pphRate: 2.5 }]
       }
     ];
 
@@ -844,6 +916,7 @@ const APP = {
       if (samples[i].items) item.items = samples[i].items;
       if (samples[i].noInvoice) item.noInvoice = samples[i].noInvoice;
       if (samples[i].vendorId) item.vendorId = samples[i].vendorId;
+      if (samples[i].recipients) item.recipients = samples[i].recipients;
     });
 
     this.state.years[yr] = { transactions: enriched };
@@ -864,7 +937,7 @@ const APP = {
      ======================================================================== */
   updateDashboardStats() {
     const txs = this.getActiveYearData().transactions;
-    const totalTerima = txs.reduce((s, t) => s + (!t.isMutation ? (Number(t.penerimaan) || 0) : 0), 0);
+    const totalTerima = txs.reduce((s, t) => s + (!t.isMutation && !t.isTaxRow ? (Number(t.penerimaan) || 0) : 0), 0);
     const totalKeluar = txs.reduce((s, t) => s + (!t.isTaxRow && !t.isMutation ? (Number(t.pengeluaran) || 0) : 0), 0);
     const lastSaldo = txs.length > 0 ? (txs[txs.length - 1].saldo || (totalTerima - totalKeluar)) : 0;
     const belanjaCount = txs.filter(t => t.pengeluaran > 0 && !t.isTaxRow && !t.isMutation).length;
@@ -910,7 +983,7 @@ const APP = {
 
       const warnings = isBelanja ? this.validateCompliance(tx) : [];
       const complianceHtml = !isBelanja
-        ? `<span class="text-slate-400 text-[11px]">${tx.isMutation ? 'Mutasi Kas/Bank' : 'Non-Belanja'}</span>`
+        ? `<span class="text-slate-400 text-[11px]">${tx.isMutation ? 'Mutasi Kas/Bank' : tx.isTaxRow ? 'Pungut/Setor Pajak' : 'Penerimaan'}</span>`
         : warnings.length === 0
           ? `<span class="inline-flex items-center gap-1 text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full text-[10px] font-semibold">✓ Sesuai Juknis</span>`
           : warnings.map(w => `<div class="text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded text-[10px] mb-1">⚠ ${w}</div>`).join('');
