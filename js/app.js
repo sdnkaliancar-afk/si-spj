@@ -1,10 +1,5 @@
 /**
- * SI-SPJ BOSP — Core Engine: Multi-Year Storage, ARKAS PDF & Excel Parser
- * Perbaikan:
- * 1. No. Bukti BKU murni kode bukti ARKAS (BPU/BBU/BPK/STS), tidak tercampur teks Uraian (Saldo Bank/Tunai/Belanja)
- * 2. Penulisan angka Kode Rekening 6 segmen ARKAS (X.X.XX.XX.XX.XXXX) utuh walau turun baris di PDF
- * 3. Tanda tangan penerima honor, upah, dan penjual/toko dapat diedit sesuai input user
- * 4. Kegiatan yang sama tetap tercatat masing-masing
+ * SI-SPJ BOSP — Core Engine: Multi-Year Storage, ARKAS PDF & Excel Parser + Ekspor BKU .xlsx
  */
 
 const STORAGE_KEY = 'si_spj_bosp_v1';
@@ -78,7 +73,6 @@ const APP = {
       this.state.years[this.state.activeYear] = { transactions: [] };
     }
 
-    // Bersihkan otomatis data BKU tersimpan jika sebelumnya No. Bukti / Kode Rekening tercampur Uraian
     this.sanitizeExistingStoredTransactions();
 
     document.querySelectorAll('input[type="file"]').forEach(inp => {
@@ -87,6 +81,7 @@ const APP = {
       }
     });
 
+    this.injectExportBkuButton();
     this.injectEnhancedModalSections();
     this.syncYearDropdown();
     this.setPaperSize(this.state.paperSize || 'f4');
@@ -94,6 +89,179 @@ const APP = {
     this.renderMasterTables();
     this.refreshAllViews();
     this.runQuickTaxCalc();
+  },
+
+  /* ========================================================================
+     INJEKSI TOMBOL EKSPOR BKU KE EXCEL (.XLSX)
+     ======================================================================== */
+  injectExportBkuButton() {
+    if (document.getElementById('btnExportBkuExcel')) return;
+
+    const clearBtn = document.querySelector('#view-bku button[onclick*="clearYearTransactions"]');
+    const sampleBtn = document.querySelector('#view-bku button[onclick*="loadSampleBKU"]');
+    const anchorBtn = clearBtn || sampleBtn;
+
+    const exportBtn = document.createElement('button');
+    exportBtn.id = 'btnExportBkuExcel';
+    exportBtn.type = 'button';
+    exportBtn.onclick = () => this.exportBKUExcel();
+    exportBtn.className = 'bg-teal-700 hover:bg-teal-800 text-white px-3 py-2 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 shadow-sm transition';
+    exportBtn.innerHTML = `<i data-lucide="file-spreadsheet" class="w-4 h-4"></i><span>Ekspor BKU (.xlsx)</span>`;
+
+    if (anchorBtn && anchorBtn.parentElement) {
+      anchorBtn.parentElement.insertBefore(exportBtn, anchorBtn);
+    } else {
+      const searchInp = document.getElementById('searchBKU');
+      if (searchInp && searchInp.parentElement) {
+        searchInp.parentElement.appendChild(exportBtn);
+      }
+    }
+  },
+
+  getFilteredBkuTransactions() {
+    const txs = this.getActiveYearData().transactions || [];
+    const bulan = document.getElementById('filterBulan')?.value || 'ALL';
+    const jenis = document.getElementById('filterJenis')?.value || 'ALL';
+    const keyword = (document.getElementById('searchBKU')?.value || '').toLowerCase();
+
+    return txs.filter(t => {
+      if (bulan !== 'ALL' && (!t.tanggal || t.tanggal.slice(5, 7) !== bulan)) return false;
+      if (jenis === 'BELANJA' && (t.pengeluaran <= 0 || t.isTaxRow || t.isMutation)) return false;
+      if (jenis === 'PAJAK' && !t.isTaxRow) return false;
+      if (keyword && !(
+        (t.uraian || '').toLowerCase().includes(keyword) ||
+        (t.kodeRekening || '').toLowerCase().includes(keyword) ||
+        (t.noBukti || '').toLowerCase().includes(keyword) ||
+        (t.kodeKegiatan || '').toLowerCase().includes(keyword)
+      )) {
+        return false;
+      }
+      return true;
+    });
+  },
+
+  exportBKUExcel() {
+    if (typeof XLSX === 'undefined') {
+      alert('Pustaka Excel (SheetJS) belum termuat. Periksa koneksi internet Anda lalu muat ulang halaman.');
+      return;
+    }
+
+    const rowsData = this.getFilteredBkuTransactions();
+    if (!rowsData || rowsData.length === 0) {
+      alert('Belum ada data transaksi BKU yang dapat diekspor.');
+      return;
+    }
+
+    const p = this.state.profile || {};
+    const yr = this.state.activeYear;
+    const bulanSel = document.getElementById('filterBulan');
+    const bulanLabel = (bulanSel && bulanSel.value !== 'ALL')
+      ? bulanSel.options[bulanSel.selectedIndex].text.replace(/\s+/g, '_')
+      : 'Semua_Bulan';
+
+    const aoa = [
+      ['BUKU KAS UMUM (BKU) DANA BOSP — HASIL PEMBACAAN BERSIH'],
+      [`Nama Sekolah : ${p.namaSekolah || '-'}`],
+      [`NPSN         : ${p.npsn || '-'}`],
+      [`Tahun Anggaran : ${yr} (${bulanLabel.replace(/_/g, ' ')})`],
+      [],
+      [
+        'NO',
+        'TANGGAL',
+        'KODE KEGIATAN',
+        'KODE REKENING',
+        'NO. BUKTI',
+        'URAIAN',
+        'PENERIMA / TOKO',
+        'PENERIMAAN (Rp)',
+        'PENGELUARAN (Rp)',
+        'SALDO (Rp)',
+        'KATEGORI'
+      ]
+    ];
+
+    let totalTerima = 0;
+    let totalKeluar = 0;
+
+    rowsData.forEach((tx, idx) => {
+      const signee = this.getSigneeDisplayInfo(tx);
+      const penerimaStr = signee.nama
+        ? (signee.jabatan && signee.jabatan !== signee.nama ? `${signee.nama} (${signee.jabatan})` : signee.nama)
+        : '-';
+
+      const terima = Number(tx.penerimaan) || 0;
+      const keluar = Number(tx.pengeluaran) || 0;
+      const saldo = Number(tx.saldo) || 0;
+
+      totalTerima += terima;
+      totalKeluar += keluar;
+
+      aoa.push([
+        idx + 1,
+        tx.tanggal || '-',
+        tx.kodeKegiatan || '-',
+        tx.kodeRekening || '-',
+        tx.noBukti || '-',
+        tx.uraian || '-',
+        penerimaStr,
+        terima,
+        keluar,
+        saldo,
+        tx.category || '-'
+      ]);
+    });
+
+    const lastSaldo = rowsData.length > 0 ? (Number(rowsData[rowsData.length - 1].saldo) || (totalTerima - totalKeluar)) : 0;
+
+    aoa.push([
+      '',
+      '',
+      '',
+      '',
+      '',
+      'JUMLAH',
+      '',
+      totalTerima,
+      totalKeluar,
+      lastSaldo,
+      ''
+    ]);
+
+    const ws = XLSX.utils.aoa_to_sheet(aoa);
+
+    // Atur lebar kolom agar rapi saat dibuka di Excel
+    ws['!cols'] = [
+      { wch: 5 },   // NO
+      { wch: 13 },  // TANGGAL
+      { wch: 15 },  // KODE KEGIATAN
+      { wch: 22 },  // KODE REKENING
+      { wch: 14 },  // NO. BUKTI
+      { wch: 48 },  // URAIAN
+      { wch: 28 },  // PENERIMA / TOKO
+      { wch: 18 },  // PENERIMAAN
+      { wch: 18 },  // PENGELUARAN
+      { wch: 18 },  // SALDO
+      { wch: 15 }   // KATEGORI
+    ];
+
+    // Format angka ribuan pada kolom H, I, J (indeks 7, 8, 9) mulai baris data ke-7 (index 6)
+    const startRowIdx = 6;
+    const endRowIdx = startRowIdx + rowsData.length;
+    for (let r = startRowIdx; r <= endRowIdx; r++) {
+      [7, 8, 9].forEach(c => {
+        const cellRef = XLSX.utils.encode_cell({ r, c });
+        if (ws[cellRef] && typeof ws[cellRef].v === 'number') {
+          ws[cellRef].z = '#,##0';
+        }
+      });
+    }
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, `BKU_${yr}`);
+
+    const safeSchool = (p.namaSekolah || 'Sekolah').replace(/[^a-zA-Z0-9_-]/g, '_');
+    const fileName = `BKU_BOSP_${yr}_${bulanLabel}_${safeSchool}.xlsx`;
+    XLSX.writeFile(wb, fileName);
   },
 
   sanitizeExistingStoredTransactions() {
@@ -452,8 +620,6 @@ const APP = {
 
   /* ========================================================================
      NORMALISASI ANGKA KODE REKENING & PEMBERSIHAN NO. BUKTI BKU ARKAS
-     Memastikan No. Bukti tidak pernah berisi teks Uraian (Saldo Bank/Tunai/Belanja)
-     dan Kode Rekening 6 segmen ARKAS selalu utuh
      ======================================================================== */
   normalizeKodeRekening(raw) {
     if (!raw) return '';
@@ -468,7 +634,6 @@ const APP = {
 
     if (!s || s === '-') return '';
 
-    // Tangkap pola kode rekening standar ARKAS 6 segmen: X.X.XX.XX.XX.XXXX (misal 5.1.02.01.01.0024)
     const m6 = s.match(/([2456]\.\d\.\d{2}\.\d{2}\.\d{2}\.\d{3,4})/);
     if (m6) {
       const parts = m6[1].split('.');
@@ -476,13 +641,11 @@ const APP = {
       return parts.join('.');
     }
 
-    // Tangkap pola jika seluruh digit menyatu tanpa sebagian titik (contoh: 510201010024 -> 5.1.02.01.01.0024)
     const digits = s.replace(/\D/g, '');
     if (digits.length === 12 && /^[2456]/.test(digits)) {
       return `${digits[0]}.${digits[1]}.${digits.slice(2, 4)}.${digits.slice(4, 6)}.${digits.slice(6, 8)}.${digits.slice(8, 12)}`;
     }
 
-    // Pola 4-6 segmen angka bertitik
     const mGen = s.match(/(\d(?:\.\d{1,4}){3,5})/);
     if (mGen) return mGen[1];
 
@@ -494,8 +657,6 @@ const APP = {
     const text = String(raw).replace(/\s+/g, ' ').trim();
     if (!text || text === '-') return { code: '', leftover: '' };
 
-    // 1. Kode bukti baku ARKAS: BPU01, BBU01, BPK01, STS01, SP2D..., KWT..., BKM..., BKK...
-    // Bisa terpisah spasi karena line-wrap seperti "BPU 73" -> dirapatkan jadi "BPU73"
     const mPrefix = text.match(/^(.*?)\b((?:BPU|BBU|BPK|STS|SP2D|KWT|BKM|BKK)\s*[0-9A-Z\-\/\.]{1,18})\b(.*)$/i);
     if (mPrefix) {
       const cleanCode = mPrefix[2].replace(/\s+/g, '').toUpperCase();
@@ -503,14 +664,11 @@ const APP = {
       return { code: cleanCode, leftover };
     }
 
-    // 2. Jika isinya berisi kata-kata Uraian (seperti "Saldo Bank Bulan", "Saldo Tunai Bulan", "Belanja Jasa", dll),
-    // maka itu BUKAN No. Bukti melainkan Uraian yang meluber ke kiri!
     const proseKeywords = /\b(saldo|bank|tunai|bulan|belanja|jasa|terima|tarik|setor|pungut|pajak|honor|upah|pembayaran|pengadaan|bunga|pergeseran|januari|februari|maret|april|mei|juni|juli|agustus|september|oktober|november|desember)\b/i;
     if (proseKeywords.test(text)) {
       return { code: '', leftover: text };
     }
 
-    // 3. Jika token tunggal pendek alfanumerik (misal "001/BOSP/2026" tanpa spasi kata uraian)
     if (/^[A-Z0-9\-\/\.]{2,20}$/i.test(text) && !/^\d{2}\.\d{2}\.\d{2}\.?$/.test(text) && !/^\d(?:\.\d{1,4}){3,5}\.?$/.test(text)) {
       return { code: text, leftover: '' };
     }
@@ -532,7 +690,6 @@ const APP = {
     let finalBukti = '';
     const extraUraianParts = [];
 
-    // 1. Evaluasi kolom Kode Kegiatan
     if (keg && keg !== '-') {
       if (reKegExact.test(keg)) {
         finalKeg = keg;
@@ -548,7 +705,6 @@ const APP = {
       }
     }
 
-    // 2. Evaluasi kolom Kode Rekening
     if (rek && rek !== '-') {
       const normRek = this.normalizeKodeRekening(rek);
       if (normRek) {
@@ -562,7 +718,6 @@ const APP = {
       }
     }
 
-    // 3. Evaluasi kolom No. Bukti BKU (Pisahkan kode BPU/BBU dari teks Uraian yang ikut terbawa)
     if (bukti && bukti !== '-') {
       const normRekBukti = this.normalizeKodeRekening(bukti.replace(/\s+/g, ''));
       if (normRekBukti && !finalRek) {
@@ -580,7 +735,6 @@ const APP = {
       }
     }
 
-    // Gabungkan kembali bagian awal Uraian yang sempat masuk ke kolom sebelah kiri
     if (extraUraianParts.length > 0) {
       const prefixUraian = extraUraianParts.join(' ').trim();
       if (prefixUraian && !uraian.toLowerCase().startsWith(prefixUraian.toLowerCase())) {
@@ -588,7 +742,6 @@ const APP = {
       }
     }
 
-    // 4. Cek apakah Kode Rekening, Kode Kegiatan, atau No. Bukti menempel di awal Uraian
     if (!finalRek) {
       const mUraianRek = uraian.match(/^([2456]\.\d(?:\.\d{2}){4}(?:\.\d{3,4})?)\s+(.+)$/);
       if (mUraianRek) {
@@ -620,7 +773,6 @@ const APP = {
       uraian = uraian.replace(reLeadBukti, '').trim();
     }
 
-    // Fallback terakhir jika keg/rek tergabung tanpa spasi di kolom sempit
     if (!finalKeg) {
       const narrowPool = [keg, rek].join(' ');
       const cleanPool = finalRek ? narrowPool.replace(finalRek, ' ') : narrowPool;
@@ -1022,7 +1174,6 @@ const APP = {
     }
     if (medRek && medBukti && medRek < medBukti) {
       baseBounds.divRekBukti = (medRek + medBukti) / 2;
-      // Kunci batas kanan No. Bukti ketat di sekitar kode bukti (tidak meluber ke Uraian)
       baseBounds.divBuktiUraian = medBukti + (pageWidth * 0.024);
     } else if (medBukti) {
       baseBounds.divBuktiUraian = medBukti + (pageWidth * 0.024);
@@ -1249,7 +1400,6 @@ const APP = {
           } else if (cx < colBounds.divRekBukti) {
             cols.rek += it.text;
           } else if (cx < colBounds.divBuktiUraian) {
-            // Hanya masukkan ke cols.bukti jika token tersebut kode bukti (bukan kata Uraian)
             const vChk = this.extractVoucherCodeOnly(it.text);
             if (vChk.code) {
               cols.bukti += ' ' + vChk.code;
@@ -1540,25 +1690,12 @@ const APP = {
 
   renderBKUTable() {
     const tbody = document.getElementById('bkuTableBody');
-    const txs = this.getActiveYearData().transactions;
-    const bulan = document.getElementById('filterBulan').value;
-    const jenis = document.getElementById('filterJenis').value;
-    const keyword = document.getElementById('searchBKU').value.toLowerCase();
+    const filtered = this.getFilteredBkuTransactions();
 
     const docNames = {
       '1': 'Kwitansi', '2': 'A2', '3': 'Nota', '4': 'BAST', '5': 'Invoice',
       '6': 'Honor', '7': 'SPPD', '8': 'Foto', '9': 'Upah', '10': 'Pajak'
     };
-
-    const filtered = txs.filter(t => {
-      if (bulan !== 'ALL' && (!t.tanggal || t.tanggal.slice(5, 7) !== bulan)) return false;
-      if (jenis === 'BELANJA' && (t.pengeluaran <= 0 || t.isTaxRow || t.isMutation)) return false;
-      if (jenis === 'PAJAK' && !t.isTaxRow) return false;
-      if (keyword && !(t.uraian.toLowerCase().includes(keyword) || t.kodeRekening.toLowerCase().includes(keyword) || t.noBukti.toLowerCase().includes(keyword) || t.kodeKegiatan.toLowerCase().includes(keyword))) {
-        return false;
-      }
-      return true;
-    });
 
     if (filtered.length === 0) {
       tbody.innerHTML = `<tr><td colspan="6" class="p-8 text-center text-slate-400">Tidak ada baris transaksi yang sesuai filter.</td></tr>`;
@@ -1754,9 +1891,6 @@ const APP = {
     };
   },
 
-  /* ========================================================================
-     SINKRONISASI HASIL RENDER SPJ DENGAN NO. BUKTI ARKAS & TTD PENERIMA
-     ======================================================================== */
   applyUserOverridesToRenderedSPJ(canvas, tx, ctx) {
     const sheets = canvas.querySelectorAll('.spj-sheet');
     if (!sheets.length) return;
