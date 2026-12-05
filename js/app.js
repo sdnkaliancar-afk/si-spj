@@ -1,6 +1,6 @@
 /**
  * SI-SPJ BOSP — Core Engine
- * 1. Parser BKU ARKAS PDF & Excel khusus baris No. Bukti BPU dengan kalibrasi kolom nominal akurat
+ * 1. Parser BKU ARKAS PDF & Excel berbasis interval baris penuh (nominal Pengeluaran akurat sesuai BKU)
  * 2. Otomatisasi PPh Pasal 23 (2%) khusus Belanja Makan & Minum / Katering + Pajak Daerah Manual
  * 3. Login Akun Google (OAuth 2.0) + Simpan Langsung ke Google Drive Akun Masing-Masing
  */
@@ -663,7 +663,6 @@ const APP = {
         tx.isTaxRow = cls.isTaxRow;
         tx.isMutation = cls.isMutation;
 
-        // Pastikan PPh 23 Makan & Minum otomatis aktif jika belum diatur manual
         if (cls.category === 'MAKAN_MINUM' && (!tx.taxMode || tx.taxMode === 'BEBAS') && (!tx.taxScheme || tx.taxScheme === 'BEBAS')) {
           tx.taxMode = 'AUTO';
           tx.taxScheme = 'PPH23_MAMIN';
@@ -1249,16 +1248,14 @@ const APP = {
     if (typeof val === 'number') return Math.round(val);
     if (!val) return 0;
 
-    let str = String(val).replace(/Rp\.?\s*/gi, '').trim();
+    let str = String(val).replace(/Rp\.?\s*/gi, '').replace(/\s+/g, '').trim();
     if (!str || str === '-') return 0;
-
-    str = str.replace(/([.,])\s+(\d{2})$/, '$1$2');
-    str = str.replace(/(\d{3})\s+00$/, '$1,00');
 
     const numToken = str.match(/[0-9][0-9.,]*/);
     if (!numToken) return 0;
     str = numToken[0];
 
+    // Potong 2 digit desimal sen di akhir (contoh: 300.000,00 atau 300,000.00)
     const decMatch = str.match(/^(.+)[.,](\d{2})$/);
     if (decMatch) {
       const intPart = decMatch[1];
@@ -1461,7 +1458,7 @@ const APP = {
   },
 
   /* ========================================================================
-     PARSER BKU ARKAS PDF — MULTI-HALAMAN & KALIBRASI KOLOM PENGELUARAN AKURAT
+     PARSER BKU ARKAS PDF — INTERVAL BARIS PENUH & PEMETAAN KOLOM PENGELUARAN
      ======================================================================== */
   async parseBKUPdf(arrayBuffer) {
     const pdfjs = await this.ensurePdfJsLoaded();
@@ -1503,7 +1500,6 @@ const APP = {
       return s[Math.floor(s.length / 2)];
     };
 
-    // Kalibrasi posisi X global lintas seluruh halaman
     const globalKegEnds = [], globalRekStarts = [], globalRekEnds = [], globalBuktiStarts = [], globalBuktiEnds = [];
     for (const it of allItems) {
       const pw = pageWidths[it.page] || 842;
@@ -1527,7 +1523,7 @@ const APP = {
       const pageWidth = pageWidths[pageNum] || 842;
       const pItems = allItems.filter(it => it.page === pageNum);
 
-      // 1. Deteksi header tabel pada halaman ini
+      // 1. Deteksi header tabel
       let headerY = 0;
       const headerCandidates = pItems.filter(it =>
         ['tanggal', 'kegiatan', 'rekening', 'bukti', 'uraian', 'urajan', 'penerimaan', 'pengeluaran', 'saldo']
@@ -1579,7 +1575,7 @@ const APP = {
         if (topMetaYs.length > 0) headerY = Math.max(...topMetaYs) + 6;
       }
 
-      // 2. Deteksi footer tabel HANYA di bawah baris transaksi
+      // 2. Deteksi footer tabel
       let footerY = 999999;
       const firstBodyDataY = pItems
         .filter(it => it.vy > headerY + 6 && (datePattern.test(it.text.trim()) || bpuMatchInline.test(it.text)))
@@ -1608,7 +1604,7 @@ const APP = {
       let divKegRek = (cKeg + cRek) / 2;
       let divRekBukti = (cRek + cBukti) / 2;
       let divBuktiUraian = (cBukti + cUraian) / 2 - (pageWidth * 0.02);
-      let divUraianMoney = Math.min((cUraian + cTerima) / 2, terimaLeftX - 8);
+      let divUraianMoney = Math.min((cUraian + cTerima) / 2, terimaLeftX - 10);
       let divTerimaKeluar = (cTerima + cKeluar) / 2;
       let divKeluarSaldo = (cKeluar + cSaldo) / 2;
 
@@ -1642,16 +1638,44 @@ const APP = {
 
       if (mBuktiEnd) divBuktiUraian = mBuktiEnd + 8;
 
-      // Kalibrasi batas kiri kolom Penerimaan berdasarkan posisi "0" / "0,00" di kolom Penerimaan
-      const zeroTerimaXs = bodyItems
-        .filter(it => {
-          const t = it.text.replace(/\s+/g, '');
-          return (t === '0' || t === '0,00' || t === '0.00') && it.vx >= pageWidth * 0.58 && it.vx < keluarLeftX;
-        })
-        .map(it => it.vx);
-      const medZeroTerimaX = median(zeroTerimaXs);
-      if (medZeroTerimaX) {
-        divUraianMoney = medZeroTerimaX - 14;
+      // Kalibrasi posisi tepi kanan (right-aligned) kolom Penerimaan, Pengeluaran, Saldo dari baris-baris halaman ini
+      const pageMoneyLines = [];
+      for (const it of bodyItems) {
+        const txt = it.text.trim();
+        if (it.vx >= pageWidth * 0.56 && /^[0-9.,oO]+$/.test(txt) && /[0-9]/.test(txt)) {
+          let line = pageMoneyLines.find(l => Math.abs(l.vy - it.vy) <= 5);
+          if (!line) { line = { vy: it.vy, tokens: [] }; pageMoneyLines.push(line); }
+          line.tokens.push({ vx: it.vx, vxEnd: it.vxEnd ?? (it.vxCenter ?? it.vx), text: txt.replace(/[oO]/g, '0') });
+        }
+      }
+
+      const col0Rights = [], col1Rights = [], col2Rights = [];
+      for (const line of pageMoneyLines) {
+        line.tokens.sort((a, b) => a.vx - b.vx);
+        const merged = [];
+        for (const t of line.tokens) {
+          const prev = merged[merged.length - 1];
+          if (prev && (t.vx - prev.vxEnd) < (pageWidth * 0.03)) {
+            prev.text += t.text;
+            prev.vxEnd = Math.max(prev.vxEnd, t.vxEnd);
+          } else {
+            merged.push({ ...t });
+          }
+        }
+        if (merged.length === 3) {
+          col0Rights.push(merged[0].vxEnd);
+          col1Rights.push(merged[1].vxEnd);
+          col2Rights.push(merged[2].vxEnd);
+        }
+      }
+
+      const medCol0R = median(col0Rights);
+      const medCol1R = median(col1Rights);
+      const medCol2R = median(col2Rights);
+      if (medCol0R && medCol1R && medCol2R && medCol0R < medCol1R && medCol1R < medCol2R) {
+        divTerimaKeluar = (medCol0R + medCol1R) / 2;
+        divKeluarSaldo = (medCol1R + medCol2R) / 2;
+        divUraianMoney = Math.min(divUraianMoney, medCol0R - 25);
       }
 
       // 4. Kumpulkan seluruh tanggal (DD-MM-YYYY) pada halaman ini
@@ -1659,26 +1683,31 @@ const APP = {
         .filter(it => (it.vxCenter ?? it.vx) < divTglKeg + 16 && datePattern.test(it.text.trim()))
         .sort((a, b) => a.vy - b.vy);
 
-      // 5. Kumpulkan titik awal setiap baris tabel agar batas atas & bawah setiap BPU presisi
-      const allRowTopYs = [];
+      // 5. Deteksi garis awal (top baseline) setiap baris transaksi di tabel BKU
+      //    Di BKU ARKAS, baris pertama setiap transaksi selalu memiliki Kode Kegiatan / Kode Rekening / Saldo di garis paling atas sel
+      const rowAnchorYs = [];
       for (const it of bodyItems) {
         const cx = it.vxCenter ?? it.vx;
         const txt = it.text.replace(/\s+/g, '');
-        if (cx >= divUraianMoney) continue;
-        if (
+        const isLeftRowStart =
           (cx < divTglKeg + 16 && datePattern.test(txt)) ||
           (cx >= divTglKeg - 6 && cx < divKegRek + 4 && /^\d{2}\.\d{2}\.\d{2}\.?$/.test(txt)) ||
-          (cx >= divKegRek - 6 && cx < divRekBukti + 4 && /^[2456]\.\d(?:\.\d{2}){2,4}(?:\.\d{2,4})?\.?$/.test(txt)) ||
-          (cx >= pageWidth * 0.18 && cx <= pageWidth * 0.58 && /\b(?:BPU|8PU|BBU|BPK|STS)[0-9A-Z\-\/\.]{1,18}\b/i.test(it.text))
-        ) {
-          allRowTopYs.push(it.vy);
+          (cx >= divKegRek - 6 && cx < divRekBukti + 4 && /^[2456]\.\d(?:\.\d{2}){2,4}(?:\.\d{2,4})?\.?$/.test(txt));
+        const isRightSaldoStart =
+          ((it.vxEnd ?? cx) >= divKeluarSaldo && /^[0-9.,oO]{3,}$/.test(txt) && /[0-9]/.test(txt));
+
+        if (isLeftRowStart || isRightSaldoStart) {
+          rowAnchorYs.push(it.vy);
         }
       }
-      allRowTopYs.sort((a, b) => a - b);
-      const distinctRowYs = [];
-      for (const y of allRowTopYs) {
-        const last = distinctRowYs[distinctRowYs.length - 1];
-        if (last === undefined || Math.abs(y - last) > 5.5) distinctRowYs.push(y);
+      rowAnchorYs.sort((a, b) => a - b);
+
+      const distinctRowTopYs = [];
+      for (const y of rowAnchorYs) {
+        const last = distinctRowTopYs[distinctRowTopYs.length - 1];
+        if (last === undefined || (y - last) > 6.5) {
+          distinctRowTopYs.push(y);
+        }
       }
 
       // 6. Cari SEMUA kemunculan nomor bukti BPU
@@ -1708,20 +1737,18 @@ const APP = {
         }
       }
 
-      // 7. Ekstrak tiap baris BPU secara mandiri dengan jendela Y yang mencakup angka nominal di atas/sejajar BPU
+      // 7. Ekstrak tiap baris BPU menggunakan interval baris penuh [rowTopY - 3, nextRowTopY - 3)
       for (const bpu of bpuAnchors) {
-        const prevRowY = [...distinctRowYs].filter(y => y < bpu.vy - 6).pop();
-        const nextRowY = distinctRowYs.find(y => y > bpu.vy + 6);
+        // Cari garis atas baris yang menaungi BPU ini (bisa sejajar atau berada di atas BPU jika BPU ter-center vertikal)
+        let rowTopY = [...distinctRowTopYs].filter(y => y <= bpu.vy + 4).pop();
+        if (rowTopY === undefined) rowTopY = bpu.vy;
 
-        const bandTop = prevRowY !== undefined
-          ? Math.max(headerY + 4, prevRowY + 4, bpu.vy - 12)
-          : Math.max(headerY + 4, bpu.vy - 12);
-        const bandBottom = nextRowY !== undefined
-          ? Math.min(footerY, nextRowY - 3)
-          : footerY;
+        const nextRowTopY = distinctRowTopYs.find(y => y > Math.max(rowTopY + 6, bpu.vy + 4));
+        const bandTop = Math.max(headerY + 4, rowTopY - 3.5);
+        const bandBottom = nextRowTopY !== undefined ? Math.min(footerY, nextRowTopY - 3.5) : footerY;
 
         const nearestDateItem = [...allDateItems]
-          .filter(d => d.vy <= bpu.vy + 6)
+          .filter(d => d.vy <= bandBottom)
           .pop();
         if (nearestDateItem) {
           carryOverDate = this.normalizeDate(nearestDateItem.text.trim(), carryOverDate);
@@ -1740,7 +1767,6 @@ const APP = {
           const refRight = it.vxEnd ?? cx;
           const txt = it.text.trim();
 
-          // Hanya kumpulkan angka yang berada di zona kolom nominal (kanan dari Uraian)
           if (it.vx >= divUraianMoney && /^[0-9.,oO]+$/.test(txt) && /[0-9]/.test(txt)) {
             moneyTokens.push({
               vx: it.vx,
@@ -1767,49 +1793,71 @@ const APP = {
           }
         }
 
-        // Gabungkan pecahan angka horizontal pada baris yang sama (misal "8.500." + "000")
-        moneyTokens.sort((a, b) => (Math.abs(a.vy - b.vy) <= 5 ? a.vx - b.vx : a.vy - b.vy));
-        const mergedMoney = [];
+        // Kelompokkan token angka per baris horizontal lalu gabungkan pecahan ribuan/desimal
+        const moneyLines = [];
         for (const tok of moneyTokens) {
-          const prev = mergedMoney[mergedMoney.length - 1];
-          if (prev && Math.abs(prev.vy - tok.vy) <= 5 && (tok.vx - prev.vxEnd) < (pageWidth * 0.03)) {
-            prev.text += tok.text;
-            prev.vxEnd = Math.max(prev.vxEnd, tok.vxEnd);
-            prev.cx = (prev.vx + prev.vxEnd) / 2;
-          } else {
-            mergedMoney.push({ ...tok });
-          }
+          let ln = moneyLines.find(l => Math.abs(l.vy - tok.vy) <= 5);
+          if (!ln) { ln = { vy: tok.vy, items: [] }; moneyLines.push(ln); }
+          ln.items.push(tok);
         }
+        moneyLines.sort((a, b) => a.vy - b.vy);
 
-        // Petakan ke 3 kolom nominal: Penerimaan | Pengeluaran | Saldo
         let pengeluaran = 0;
         let saldo = 0;
-        const nonZeroNums = [];
 
-        for (const tok of mergedMoney) {
-          const val = this.parseNumber(tok.text);
-          if (val <= 0) continue;
-          const rightEdge = tok.vxEnd || tok.cx;
-          nonZeroNums.push({ val, rightEdge, vy: tok.vy });
-
-          if (rightEdge >= divTerimaKeluar && rightEdge < divKeluarSaldo) {
-            // Prioritaskan angka yang paling dekat secara vertikal dengan baris BPU
-            if (pengeluaran === 0 || Math.abs(tok.vy - bpu.vy) <= 6) {
-              pengeluaran = val;
-            }
-          } else if (rightEdge >= divKeluarSaldo) {
-            if (saldo === 0 || Math.abs(tok.vy - bpu.vy) <= 6) {
-              saldo = val;
+        for (const ln of moneyLines) {
+          ln.items.sort((a, b) => a.vx - b.vx);
+          const mergedLineNums = [];
+          for (const tok of ln.items) {
+            const prev = mergedLineNums[mergedLineNums.length - 1];
+            if (prev && (tok.vx - prev.vxEnd) < (pageWidth * 0.03)) {
+              prev.text += tok.text;
+              prev.vxEnd = Math.max(prev.vxEnd, tok.vxEnd);
+              prev.cx = (prev.vx + prev.vxEnd) / 2;
+            } else {
+              mergedLineNums.push({ ...tok });
             }
           }
-        }
 
-        // Cadangan bila batas divKeluarSaldo sedikit bergeser: urutkan dari kiri ke kanan
-        if (pengeluaran === 0 && nonZeroNums.length > 0) {
-          nonZeroNums.sort((a, b) => a.rightEdge - b.rightEdge);
-          pengeluaran = nonZeroNums[0].val;
-          if (nonZeroNums.length >= 2) {
-            saldo = nonZeroNums[nonZeroNums.length - 1].val;
+          const parsedLine = mergedLineNums.map(m => ({
+            val: this.parseNumber(m.text),
+            rightEdge: m.vxEnd || m.cx
+          }));
+
+          // Kasus standar ARKAS 3 kolom sejajar: [Penerimaan (0), Pengeluaran, Saldo]
+          if (parsedLine.length === 3 && parsedLine[1].val > 0) {
+            pengeluaran = parsedLine[1].val;
+            saldo = parsedLine[2].val;
+            break;
+          }
+
+          // Pemetaan berdasarkan posisi tepi kanan kolom
+          let lineKeluar = 0;
+          let lineSaldo = 0;
+          for (const num of parsedLine) {
+            if (num.val <= 0) continue;
+            if (num.rightEdge >= divTerimaKeluar && num.rightEdge < divKeluarSaldo) {
+              lineKeluar = num.val;
+            } else if (num.rightEdge >= divKeluarSaldo) {
+              lineSaldo = num.val;
+            }
+          }
+
+          if (lineKeluar > 0) {
+            pengeluaran = lineKeluar;
+            if (lineSaldo > 0) saldo = lineSaldo;
+            break;
+          }
+
+          // Jika baris memiliki 2 angka positif (Pengeluaran & Saldo), ambil yang kiri sebagai Pengeluaran
+          const positives = parsedLine.filter(n => n.val > 0);
+          if (positives.length >= 2) {
+            pengeluaran = positives[0].val;
+            saldo = positives[positives.length - 1].val;
+            break;
+          } else if (positives.length === 1 && positives[0].rightEdge < divKeluarSaldo) {
+            pengeluaran = positives[0].val;
+            break;
           }
         }
 
