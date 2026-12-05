@@ -1,10 +1,8 @@
 /**
- * SI-SPJ BOSP — Core Engine (Fokus Transaksi Nomor Bukti BPU - Multi-Halaman Akurat)
- * 1. Parser BKU ARKAS PDF & Excel khusus baris yang memiliki No. Bukti BPU (BPU01, BPU02, dst.)
- *    - Mendukung BKU multi-halaman tanpa terpotong header/footer halaman
- *    - Mendeteksi BPU meski menempel dengan kode rekening/uraian dalam satu blok teks PDF
- * 2. Login Akun Google (OAuth 2.0) + Simpan Langsung ke Google Drive Akun Masing-Masing
- * 3. Pajak Daerah Manual & Pengaturan Lengkap Profil/Penyedia/Penerima
+ * SI-SPJ BOSP — Core Engine
+ * 1. Parser BKU ARKAS PDF & Excel khusus baris No. Bukti BPU dengan kalibrasi kolom nominal akurat
+ * 2. Otomatisasi PPh Pasal 23 (2%) khusus Belanja Makan & Minum / Katering + Pajak Daerah Manual
+ * 3. Login Akun Google (OAuth 2.0) + Simpan Langsung ke Google Drive Akun Masing-Masing
  */
 
 const GOOGLE_CFG_KEY = 'si_spj_bosp_google_client_cfg_v1';
@@ -70,7 +68,7 @@ const APP = {
   driveSyncTimer: null,
 
   async init() {
-    this.removeAutoPb1FromDom();
+    this.configureTaxDropdowns();
     this.injectGoogleDriveAuthUI();
     await this.initGoogleIdentity();
 
@@ -93,20 +91,27 @@ const APP = {
     this.runQuickTaxCalc();
   },
 
-  removeAutoPb1FromDom() {
+  configureTaxDropdowns() {
     const pb1Rule = document.getElementById('rule-pb1');
     if (pb1Rule && pb1Rule.parentElement) pb1Rule.parentElement.remove();
 
     ['calcJenis', 'modalTaxScheme'].forEach(selId => {
       const sel = document.getElementById(selId);
-      if (sel) {
-        Array.from(sel.options).forEach(opt => {
-          const valUp = opt.value.toUpperCase();
-          const txtUp = opt.textContent.toUpperCase();
-          if (valUp.includes('PB1') || txtUp.includes('PB1') || txtUp.includes('PAJAK DAERAH')) {
-            opt.remove();
-          }
-        });
+      if (!sel) return;
+
+      Array.from(sel.options).forEach(opt => {
+        const valUp = opt.value.toUpperCase();
+        const txtUp = opt.textContent.toUpperCase();
+        if (valUp.includes('PB1') || txtUp.includes('PB1') || txtUp.includes('PAJAK DAERAH')) {
+          opt.remove();
+        }
+      });
+
+      if (!Array.from(sel.options).some(o => o.value === 'PPH23_MAMIN')) {
+        const optMamin = document.createElement('option');
+        optMamin.value = 'PPH23_MAMIN';
+        optMamin.textContent = 'Makan & Minum / Katering (PPh Pasal 23 - 2%)';
+        sel.appendChild(optMamin);
       }
     });
 
@@ -658,6 +663,15 @@ const APP = {
         tx.isTaxRow = cls.isTaxRow;
         tx.isMutation = cls.isMutation;
 
+        // Pastikan PPh 23 Makan & Minum otomatis aktif jika belum diatur manual
+        if (cls.category === 'MAKAN_MINUM' && (!tx.taxMode || tx.taxMode === 'BEBAS') && (!tx.taxScheme || tx.taxScheme === 'BEBAS')) {
+          tx.taxMode = 'AUTO';
+          tx.taxScheme = 'PPH23_MAMIN';
+          if (!Array.isArray(tx.activeDocs)) tx.activeDocs = cls.docs;
+          if (!tx.activeDocs.includes('10')) tx.activeDocs.push('10');
+          changed = true;
+        }
+
         if (this.isValidBpuTransaction(tx)) filteredList.push(tx);
         else changed = true;
       });
@@ -813,11 +827,11 @@ const APP = {
       manualTaxDiv.className = 'md:col-span-3 bg-blue-50/60 border border-blue-200 rounded-lg p-3 space-y-2.5 mt-1';
       manualTaxDiv.innerHTML = `
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <span class="text-xs font-bold text-blue-900">Pengaturan Pajak Negara (PPN / PPh)</span>
+          <span class="text-xs font-bold text-blue-900">Pengaturan Pajak Negara (PPN / PPh — Termasuk PPh 23 Makan & Minum)</span>
           <select id="modalTaxMode" onchange="APP.toggleManualTaxInputs()" class="border border-blue-300 rounded px-2.5 py-1 text-xs font-semibold bg-white text-blue-900">
             <option value="BEBAS">Tidak Kena Pajak Negara (Rp 0)</option>
-            <option value="MANUAL">Input Nominal PPN / PPh Manual</option>
             <option value="AUTO">Hitung Otomatis dari Skema Pajak Negara</option>
+            <option value="MANUAL">Input Nominal PPN / PPh Manual</option>
           </select>
         </div>
         <div id="manualTaxInputsGrid" class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs hidden">
@@ -840,7 +854,7 @@ const APP = {
         </div>
         <div class="pt-2 border-t border-blue-200/80 space-y-2">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-[11px] font-bold text-blue-950">Penambahan Pajak Daerah (Manual)</span>
+            <span class="text-[11px] font-bold text-blue-950">Penambahan Pajak Daerah Lainnya (Input Manual)</span>
             <button type="button" onclick="APP.addRegionalTaxRow()" class="bg-blue-700 hover:bg-blue-800 text-white px-2.5 py-1 rounded text-[11px] font-semibold">
               + Tambah Pajak Daerah
             </button>
@@ -858,7 +872,7 @@ const APP = {
     const row = document.createElement('div');
     row.className = 'grid grid-cols-12 gap-2 items-center regional-tax-row text-xs';
     row.innerHTML = `
-      <input type="text" placeholder="Jenis Pajak Daerah..." value="${taxItem.nama || ''}" class="col-span-7 border rounded px-2.5 py-1.5 bg-white rtax-nama" />
+      <input type="text" placeholder="Jenis Pajak Daerah (mis. Pajak Restoran / Daerah)..." value="${taxItem.nama || ''}" class="col-span-7 border rounded px-2.5 py-1.5 bg-white rtax-nama" />
       <input type="number" min="0" placeholder="Nominal (Rp)" value="${taxItem.nominal || 0}" class="col-span-4 border rounded px-2.5 py-1.5 bg-white font-semibold rtax-nominal" />
       <button type="button" onclick="this.parentElement.remove()" class="col-span-1 text-rose-600 font-bold text-center">✕</button>
     `;
@@ -1151,7 +1165,7 @@ const APP = {
   },
 
   /* ========================================================================
-     KLASIFIKASI TRANSAKSI BELANJA BPU
+     KLASIFIKASI TRANSAKSI BELANJA BPU (PPH 23 MAKAN & MINUM OTOMATIS)
      ======================================================================== */
   classifyTransaction(tx) {
     const uraian = (tx.uraian || '').toLowerCase().trim();
@@ -1177,8 +1191,16 @@ const APP = {
       return { category: 'UPAH_JASA', docs: ['1', '2', '3', '4', '8', '9'], taxScheme: 'BEBAS', isTaxRow: false, isMutation: false };
     }
 
-    if (rek.includes('5.1.02.01.01.0052') || rek.includes('5.1.02.01.01.0055') || uraian.includes('makan') || uraian.includes('minum') || uraian.includes('snack')) {
-      return { category: 'MAKAN_MINUM', docs: ['1', '2', '3', '4', '5', '8'], taxScheme: 'BEBAS', isTaxRow: false, isMutation: false };
+    if (
+      rek.includes('5.1.02.01.01.0052') ||
+      rek.includes('5.1.02.01.01.0055') ||
+      uraian.includes('makan') ||
+      uraian.includes('minum') ||
+      uraian.includes('snack') ||
+      uraian.includes('katering') ||
+      uraian.includes('catering')
+    ) {
+      return { category: 'MAKAN_MINUM', docs: ['1', '2', '3', '4', '5', '8', '10'], taxScheme: 'PPH23_MAMIN', isTaxRow: false, isMutation: false };
     }
 
     if (rek.startsWith('5.2') || uraian.includes('laptop') || uraian.includes('personal computer') || uraian.includes('printer') || uraian.includes('buku')) {
@@ -1297,7 +1319,8 @@ const APP = {
     const cls = this.classifyTransaction(baseTx);
     baseTx.category = cls.category;
     baseTx.activeDocs = cls.docs;
-    baseTx.taxScheme = 'BEBAS';
+    baseTx.taxScheme = cls.taxScheme;
+    baseTx.taxMode = cls.taxScheme !== 'BEBAS' ? 'AUTO' : 'BEBAS';
     baseTx.isTaxRow = cls.isTaxRow;
     baseTx.isMutation = cls.isMutation;
 
@@ -1438,7 +1461,7 @@ const APP = {
   },
 
   /* ========================================================================
-     PARSER BKU ARKAS PDF — MULTI-HALAMAN & DETEKSI BPU TAHAN PERGESERAN KOLOM
+     PARSER BKU ARKAS PDF — MULTI-HALAMAN & KALIBRASI KOLOM PENGELUARAN AKURAT
      ======================================================================== */
   async parseBKUPdf(arrayBuffer) {
     const pdfjs = await this.ensurePdfJsLoaded();
@@ -1480,7 +1503,7 @@ const APP = {
       return s[Math.floor(s.length / 2)];
     };
 
-    // Kalibrasi posisi X global lintas seluruh halaman sebagai cadangan untuk halaman lanjutan
+    // Kalibrasi posisi X global lintas seluruh halaman
     const globalKegEnds = [], globalRekStarts = [], globalRekEnds = [], globalBuktiStarts = [], globalBuktiEnds = [];
     for (const it of allItems) {
       const pw = pageWidths[it.page] || 842;
@@ -1520,12 +1543,16 @@ const APP = {
       let cTerima = pageWidth * 0.69;
       let cKeluar = pageWidth * 0.81;
       let cSaldo = pageWidth * 0.92;
+      let terimaLeftX = pageWidth * 0.64;
+      let keluarLeftX = pageWidth * 0.76;
+      let saldoLeftX = pageWidth * 0.88;
 
       if (tglHeader) {
         headerY = tglHeader.vy;
         const sameRowHeaders = headerCandidates.filter(it => Math.abs(it.vy - headerY) <= (pageWidth * 0.04));
+        const getHeaderItems = (kws) => sameRowHeaders.filter(it => kws.some(kw => it.text.toLowerCase().includes(kw)));
         const getCenter = (kws, fallback) => {
-          const m = sameRowHeaders.filter(it => kws.some(kw => it.text.toLowerCase().includes(kw)));
+          const m = getHeaderItems(kws);
           if (!m.length) return fallback;
           return m.reduce((s, it) => s + (it.vxCenter ?? it.vx), 0) / m.length;
         };
@@ -1538,15 +1565,21 @@ const APP = {
         cTerima = getCenter(['penerimaan'], cTerima);
         cKeluar = getCenter(['pengeluaran'], cKeluar);
         cSaldo = getCenter(['saldo'], cSaldo);
+
+        const hTerima = getHeaderItems(['penerimaan']);
+        const hKeluar = getHeaderItems(['pengeluaran']);
+        const hSaldo = getHeaderItems(['saldo']);
+        if (hTerima.length) terimaLeftX = Math.min(...hTerima.map(it => it.vx));
+        if (hKeluar.length) keluarLeftX = Math.min(...hKeluar.map(it => it.vx));
+        if (hSaldo.length) saldoLeftX = Math.min(...hSaldo.map(it => it.vx));
       } else {
-        // Jika halaman lanjutan tidak mengulang header tabel, lewati metadata atas (NPSN/Nama Sekolah)
         const topMetaYs = pItems
           .filter(it => /^(npsn|nama sekolah|desa\/kecamatan|kabupaten|provinsi)\b/i.test(it.text.trim()))
           .map(it => it.vy);
         if (topMetaYs.length > 0) headerY = Math.max(...topMetaYs) + 6;
       }
 
-      // 2. Deteksi footer tabel HANYA di bawah baris transaksi (bukan metadata bagian atas halaman!)
+      // 2. Deteksi footer tabel HANYA di bawah baris transaksi
       let footerY = 999999;
       const firstBodyDataY = pItems
         .filter(it => it.vy > headerY + 6 && (datePattern.test(it.text.trim()) || bpuMatchInline.test(it.text)))
@@ -1570,12 +1603,13 @@ const APP = {
       const bodyItems = pItems.filter(it => it.vy > headerY + 4 && it.vy < footerY);
       if (bodyItems.length === 0) continue;
 
-      // 3. Kalibrasi pembatas kolom X menggunakan data halaman ini + cadangan global
+      // 3. Kalibrasi pembatas kolom X teks & kolom angka (Penerimaan | Pengeluaran | Saldo)
       let divTglKeg = (cTgl + cKeg) / 2;
       let divKegRek = (cKeg + cRek) / 2;
       let divRekBukti = (cRek + cBukti) / 2;
       let divBuktiUraian = (cBukti + cUraian) / 2 - (pageWidth * 0.02);
-      let divUraianMoney = (cUraian + cTerima) / 2;
+      let divUraianMoney = Math.min((cUraian + cTerima) / 2, terimaLeftX - 8);
+      let divTerimaKeluar = (cTerima + cKeluar) / 2;
       let divKeluarSaldo = (cKeluar + cSaldo) / 2;
 
       const kegEnds = [...globalKegEnds], rekStarts = [...globalRekStarts], rekEnds = [...globalRekEnds];
@@ -1608,12 +1642,24 @@ const APP = {
 
       if (mBuktiEnd) divBuktiUraian = mBuktiEnd + 8;
 
+      // Kalibrasi batas kiri kolom Penerimaan berdasarkan posisi "0" / "0,00" di kolom Penerimaan
+      const zeroTerimaXs = bodyItems
+        .filter(it => {
+          const t = it.text.replace(/\s+/g, '');
+          return (t === '0' || t === '0,00' || t === '0.00') && it.vx >= pageWidth * 0.58 && it.vx < keluarLeftX;
+        })
+        .map(it => it.vx);
+      const medZeroTerimaX = median(zeroTerimaXs);
+      if (medZeroTerimaX) {
+        divUraianMoney = medZeroTerimaX - 14;
+      }
+
       // 4. Kumpulkan seluruh tanggal (DD-MM-YYYY) pada halaman ini
       const allDateItems = bodyItems
         .filter(it => (it.vxCenter ?? it.vx) < divTglKeg + 16 && datePattern.test(it.text.trim()))
         .sort((a, b) => a.vy - b.vy);
 
-      // 5. Kumpulkan titik awal setiap baris tabel agar batas bawah setiap BPU akurat
+      // 5. Kumpulkan titik awal setiap baris tabel agar batas atas & bawah setiap BPU presisi
       const allRowTopYs = [];
       for (const it of bodyItems) {
         const cx = it.vxCenter ?? it.vx;
@@ -1635,7 +1681,7 @@ const APP = {
         if (last === undefined || Math.abs(y - last) > 5.5) distinctRowYs.push(y);
       }
 
-      // 6. Cari SEMUA kemunculan nomor bukti BPU di area tengah-kiri tabel (tahan terhadap teks gabungan)
+      // 6. Cari SEMUA kemunculan nomor bukti BPU
       const rawBpuHits = [];
       for (const it of bodyItems) {
         const cx = it.vxCenter ?? it.vx;
@@ -1652,7 +1698,6 @@ const APP = {
       }
       rawBpuHits.sort((a, b) => (Math.abs(a.vy - b.vy) <= 5 ? a.vx - b.vx : a.vy - b.vy));
 
-      // Gabungkan jika "BPU" dan angkanya terpisah sebagai 2 token berdekatan pada baris yang sama
       const bpuAnchors = [];
       for (const hit of rawBpuHits) {
         const prev = bpuAnchors[bpuAnchors.length - 1];
@@ -1663,11 +1708,17 @@ const APP = {
         }
       }
 
-      // 7. Ekstrak tiap baris BPU secara mandiri
+      // 7. Ekstrak tiap baris BPU secara mandiri dengan jendela Y yang mencakup angka nominal di atas/sejajar BPU
       for (const bpu of bpuAnchors) {
-        const bandTop = Math.max(headerY + 4, bpu.vy - 5);
+        const prevRowY = [...distinctRowYs].filter(y => y < bpu.vy - 6).pop();
         const nextRowY = distinctRowYs.find(y => y > bpu.vy + 6);
-        const bandBottom = nextRowY !== undefined ? Math.min(footerY, nextRowY - 3) : footerY;
+
+        const bandTop = prevRowY !== undefined
+          ? Math.max(headerY + 4, prevRowY + 4, bpu.vy - 12)
+          : Math.max(headerY + 4, bpu.vy - 12);
+        const bandBottom = nextRowY !== undefined
+          ? Math.min(footerY, nextRowY - 3)
+          : footerY;
 
         const nearestDateItem = [...allDateItems]
           .filter(d => d.vy <= bpu.vy + 6)
@@ -1689,7 +1740,8 @@ const APP = {
           const refRight = it.vxEnd ?? cx;
           const txt = it.text.trim();
 
-          if (cx >= divUraianMoney - 10 && /^[0-9.,oO]+$/.test(txt) && /[0-9]/.test(txt)) {
+          // Hanya kumpulkan angka yang berada di zona kolom nominal (kanan dari Uraian)
+          if (it.vx >= divUraianMoney && /^[0-9.,oO]+$/.test(txt) && /[0-9]/.test(txt)) {
             moneyTokens.push({
               vx: it.vx,
               vxEnd: refRight,
@@ -1710,17 +1762,17 @@ const APP = {
           } else if (cx < divBuktiUraian) {
             const vChk = this.extractVoucherCodeOnly(txt);
             if (!vChk.code && vChk.leftover) cols.uraian += ' ' + vChk.leftover;
-          } else if (cx < divUraianMoney) {
+          } else if (it.vx < divUraianMoney) {
             cols.uraian += ' ' + txt;
           }
         }
 
-        // Gabungkan pecahan angka horizontal pada baris yang sama
+        // Gabungkan pecahan angka horizontal pada baris yang sama (misal "8.500." + "000")
         moneyTokens.sort((a, b) => (Math.abs(a.vy - b.vy) <= 5 ? a.vx - b.vx : a.vy - b.vy));
         const mergedMoney = [];
         for (const tok of moneyTokens) {
           const prev = mergedMoney[mergedMoney.length - 1];
-          if (prev && Math.abs(prev.vy - tok.vy) <= 5 && (tok.vx - prev.vxEnd) < (pageWidth * 0.025)) {
+          if (prev && Math.abs(prev.vy - tok.vy) <= 5 && (tok.vx - prev.vxEnd) < (pageWidth * 0.03)) {
             prev.text += tok.text;
             prev.vxEnd = Math.max(prev.vxEnd, tok.vxEnd);
             prev.cx = (prev.vx + prev.vxEnd) / 2;
@@ -1729,20 +1781,36 @@ const APP = {
           }
         }
 
-        // Ambil nilai Pengeluaran & Saldo dengan urutan kiri-ke-kanan yang aman terhadap pergeseran kolom
-        const parsedNums = mergedMoney
-          .map(tok => ({ val: this.parseNumber(tok.text), x: tok.vxEnd || tok.cx }))
-          .filter(n => n.val > 0)
-          .sort((a, b) => a.x - b.x);
-
+        // Petakan ke 3 kolom nominal: Penerimaan | Pengeluaran | Saldo
         let pengeluaran = 0;
         let saldo = 0;
+        const nonZeroNums = [];
 
-        if (parsedNums.length >= 2) {
-          pengeluaran = parsedNums[0].val;
-          saldo = parsedNums[parsedNums.length - 1].val;
-        } else if (parsedNums.length === 1) {
-          pengeluaran = parsedNums[0].val;
+        for (const tok of mergedMoney) {
+          const val = this.parseNumber(tok.text);
+          if (val <= 0) continue;
+          const rightEdge = tok.vxEnd || tok.cx;
+          nonZeroNums.push({ val, rightEdge, vy: tok.vy });
+
+          if (rightEdge >= divTerimaKeluar && rightEdge < divKeluarSaldo) {
+            // Prioritaskan angka yang paling dekat secara vertikal dengan baris BPU
+            if (pengeluaran === 0 || Math.abs(tok.vy - bpu.vy) <= 6) {
+              pengeluaran = val;
+            }
+          } else if (rightEdge >= divKeluarSaldo) {
+            if (saldo === 0 || Math.abs(tok.vy - bpu.vy) <= 6) {
+              saldo = val;
+            }
+          }
+        }
+
+        // Cadangan bila batas divKeluarSaldo sedikit bergeser: urutkan dari kiri ke kanan
+        if (pengeluaran === 0 && nonZeroNums.length > 0) {
+          nonZeroNums.sort((a, b) => a.rightEdge - b.rightEdge);
+          pengeluaran = nonZeroNums[0].val;
+          if (nonZeroNums.length >= 2) {
+            saldo = nonZeroNums[nonZeroNums.length - 1].val;
+          }
         }
 
         const verified = this.disentangleBkuColumns(cols.keg, cols.rek, cols.bukti, cols.uraian);
@@ -1763,7 +1831,6 @@ const APP = {
         }
       }
 
-      // Perbarui tanggal bawaan halaman jika ada tanggal di akhir halaman untuk halaman berikutnya
       if (allDateItems.length > 0) {
         const lastDateOnPage = allDateItems[allDateItems.length - 1];
         carryOverDate = this.normalizeDate(lastDateOnPage.text.trim(), carryOverDate);
@@ -1943,10 +2010,10 @@ const APP = {
         this.refreshAllViews();
 
         const totalKeluarAll = parsed.reduce((s, t) => s + (Number(t.pengeluaran) || 0), 0);
-        const daftarBpu = parsed.map(t => t.noBukti).join(', ');
+        const rincianBpu = parsed.map(t => `${t.noBukti}: ${TAX_UTILS.formatRupiah(t.pengeluaran)}`).join('\n  - ');
         alert(
           `Berhasil mengimpor ${parsed.length} transaksi BPU untuk TA ${detectedYear}!\n` +
-          `• Daftar BPU: ${daftarBpu}\n` +
+          `• Rincian BPU:\n  - ${rincianBpu}\n` +
           `• Total Belanja BPU: ${TAX_UTILS.formatRupiah(totalKeluarAll)}`
         );
       } catch (err) {
@@ -2079,6 +2146,33 @@ const APP = {
   },
 
   /* ========================================================================
+     PERHITUNGAN PAJAK (PPH 23 MAKAN & MINUM OTOMATIS + PAJAK DAERAH MANUAL)
+     ======================================================================== */
+  computeStateTaxAuto(bruto, scheme, rules, hasNPWP) {
+    const schemeUp = String(scheme || '').toUpperCase();
+    if (schemeUp === 'PPH23_MAMIN' || schemeUp === 'JASA_KATERING' || schemeUp === 'MAKAN_MINUM') {
+      const tarif23 = Number(rules.tarifPPh23) || 2;
+      const pph23 = Math.round(bruto * (tarif23 / 100));
+      return {
+        ppn: 0,
+        pph21: 0,
+        pph22: 0,
+        pph23,
+        keterangan: `Belanja Makan & Minum / Katering dikenakan PPh Pasal 23 sebesar ${tarif23}%.`
+      };
+    }
+
+    const autoRes = TAX_UTILS.hitungPajakTransaksi(bruto, scheme, { ...rules, tarifPB1: 0 }, hasNPWP);
+    return {
+      ppn: autoRes.ppn || 0,
+      pph21: autoRes.pph21 || 0,
+      pph22: autoRes.pph22 || 0,
+      pph23: autoRes.pph23 || 0,
+      keterangan: autoRes.keterangan || ''
+    };
+  },
+
+  /* ========================================================================
      PRATINJAU, CETAK & EKSPOR WORD SPJ
      ======================================================================== */
   populateSPJSelector() {
@@ -2162,7 +2256,7 @@ const APP = {
       const totalPajak = ppn + pph21 + pph22 + pph23 + regionalTaxTotal;
       tax = { bruto, ppn, pph21, pph22, pph23, pb1: regionalTaxTotal, regionalTaxes, regionalTaxTotal, totalPajak, bersih: Math.max(0, bruto - totalPajak), keterangan: 'Pajak diinput manual.' };
     } else if (taxMode === 'AUTO') {
-      const autoRes = TAX_UTILS.hitungPajakTransaksi(bruto, tx.taxScheme, { ...rules, tarifPB1: 0 }, hasNPWP);
+      const autoRes = this.computeStateTaxAuto(bruto, tx.taxScheme, rules, hasNPWP);
       let pph21 = autoRes.pph21 || 0;
       if ((tx.category === 'HONOR' || tx.category === 'UPAH_JASA') && tx.recipients?.length > 0) {
         pph21 = tx.recipients.reduce((acc, r) => acc + Math.round(((Number(r.vol) || 1) * (Number(r.tarif) || 0)) * ((Number(r.pphRate) || 0) / 100)), 0);
@@ -2279,6 +2373,7 @@ const APP = {
   },
 
   openTxModal(txId) {
+    this.configureTaxDropdowns();
     this.injectEnhancedModalSections();
     const tx = this.getActiveYearData().transactions.find(t => t.id === txId);
     if (!tx) return;
@@ -2560,15 +2655,15 @@ const APP = {
      MODUL PAJAK, MASTER & PENGATURAN
      ======================================================================== */
   runQuickTaxCalc() {
-    const nominal = document.getElementById('calcNominal').value;
+    const nominal = Number(document.getElementById('calcNominal').value) || 0;
     const jenis = document.getElementById('calcJenis').value;
     const hasNPWP = document.getElementById('calcHasNPWP').checked;
-    const res = TAX_UTILS.hitungPajakTransaksi(nominal, jenis, { ...this.state.rules, tarifPB1: 0 }, hasNPWP);
+    const res = this.computeStateTaxAuto(nominal, jenis, this.state.rules, hasNPWP);
     const totalPajakNegara = (res.ppn || 0) + (res.pph21 || 0) + (res.pph22 || 0) + (res.pph23 || 0);
-    const bersih = Math.max(0, res.bruto - totalPajakNegara);
+    const bersih = Math.max(0, nominal - totalPajakNegara);
 
     document.getElementById('quickTaxResult').innerHTML = `
-      <div class="flex justify-between"><span>Nilai Bruto:</span><strong>${TAX_UTILS.formatRupiah(res.bruto)}</strong></div>
+      <div class="flex justify-between"><span>Nilai Bruto:</span><strong>${TAX_UTILS.formatRupiah(nominal)}</strong></div>
       <div class="flex justify-between text-slate-600"><span>PPN:</span><span>${TAX_UTILS.formatRupiah(res.ppn)}</span></div>
       <div class="flex justify-between text-slate-600"><span>PPh Pasal 21:</span><span>${TAX_UTILS.formatRupiah(res.pph21)}</span></div>
       <div class="flex justify-between text-slate-600"><span>PPh Pasal 22:</span><span>${TAX_UTILS.formatRupiah(res.pph22)}</span></div>
